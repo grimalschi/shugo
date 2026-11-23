@@ -1,29 +1,50 @@
-// Makes the data of a shop: `node scripts/generate.mjs 1000` writes
-// data/catalog.db with that many products. The same number always gives
-// the same shop.
-import { mkdirSync, rmSync } from "node:fs";
+// Makes the database of a shop: `node shop/generate.mjs 1000` writes
+// shop/shop.db with that many products. The same number always gives the
+// same shop.
+//
+// This database stands for the shop's own system, which its other programs
+// write. The site does not read it directly: the tables of src/data/ do, and
+// shugo update writes what they give into the data database of the site.
 import { fileURLToPath } from "node:url";
+import { rmSync } from "node:fs";
 
 import { open } from "./db.mjs";
 
-// The tables of the shop. Every table has a key of one column: by it Shugo
-// tells its rows apart. The order of products, variants, badges and related
-// products is a column of its own.
-//
-// There are no indexes here beside what the tables say themselves. Shugo
-// makes the ones the questions of the pages need, when they are first asked.
+// Every row knows when it changed, and a deleted row stays with the moment
+// it was deleted, as many systems keep them: so the tables of src/data/ can
+// give what changed since a moment. A new row gets the moment by default.
+const now = "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+const dates = `updated_at TEXT NOT NULL DEFAULT ${now}, deleted_at TEXT`;
+
+// The tables of the shop. The order of products, variants, badges and
+// related products is a column of its own.
 export const tables = `
-CREATE TABLE shop (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, featured TEXT);
-CREATE TABLE categories (id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE shop (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, featured TEXT, ${dates});
+CREATE TABLE categories (id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL, ${dates});
 CREATE TABLE products (
   id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, price INTEGER NOT NULL,
   discount INTEGER, discount_until TEXT, available INTEGER NOT NULL, arrival TEXT NOT NULL,
-  description TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL, position INTEGER NOT NULL
+  description TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL, position INTEGER NOT NULL, ${dates}
 );
-CREATE TABLE variants (sku TEXT PRIMARY KEY, product TEXT NOT NULL, title TEXT NOT NULL, stock INTEGER NOT NULL, position INTEGER NOT NULL, shelf TEXT NOT NULL);
-CREATE TABLE reviews (id INTEGER PRIMARY KEY, product TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, approved INTEGER NOT NULL);
-CREATE TABLE badges (id INTEGER PRIMARY KEY, product TEXT NOT NULL, text TEXT NOT NULL, position INTEGER NOT NULL);
-CREATE TABLE related (id INTEGER PRIMARY KEY, product TEXT NOT NULL, other TEXT NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE variants (sku TEXT PRIMARY KEY, product TEXT NOT NULL, title TEXT NOT NULL, stock INTEGER NOT NULL, position INTEGER NOT NULL, shelf TEXT NOT NULL, ${dates});
+CREATE TABLE reviews (id INTEGER PRIMARY KEY, product TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, approved INTEGER NOT NULL, ${dates});
+CREATE TABLE badges (id INTEGER PRIMARY KEY, product TEXT NOT NULL, text TEXT NOT NULL, position INTEGER NOT NULL, ${dates});
+CREATE TABLE related (id INTEGER PRIMARY KEY, product TEXT NOT NULL, other TEXT NOT NULL, position INTEGER NOT NULL, ${dates});
+`;
+
+// What keeps the dates, made after the shop is filled: a change moves
+// updated_at, and DELETE marks the row deleted instead of removing it. The
+// indexes find what changed after a moment.
+const keeping = (table) => `
+CREATE TRIGGER ${table}_changed AFTER UPDATE ON ${table} WHEN NEW.updated_at IS OLD.updated_at BEGIN
+  UPDATE ${table} SET updated_at = ${now} WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER ${table}_deleted BEFORE DELETE ON ${table} BEGIN
+  UPDATE ${table} SET deleted_at = ${now} WHERE rowid = OLD.rowid;
+  SELECT RAISE(IGNORE);
+END;
+CREATE INDEX ${table}_updated ON ${table} (updated_at);
+CREATE INDEX ${table}_deleted_at ON ${table} (deleted_at);
 `;
 
 export function generate(count) {
@@ -72,33 +93,38 @@ export function generate(count) {
   };
 }
 
-// write makes the data database of a shop anew.
+// write makes the database of a shop anew. The rows of the shop changed
+// over the weeks before: product i at 1 November 2026 and i times seven
+// seconds, with its variants, reviews, badges and related products.
 export async function write(path, shop) {
   for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
   const db = await open(path);
+  const start = Date.UTC(2026, 10, 1);
+  const moment = (i) => new Date(start + i * 7000).toISOString();
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; BEGIN;" + tables);
-  db.prepare("INSERT INTO shop VALUES (1, ?, ?, ?)").run(shop.shop.name, shop.shop.phone, shop.shop.featured);
-  const category = db.prepare("INSERT INTO categories VALUES (?, ?, ?)");
-  shop.categories.forEach((c, i) => category.run(c.id, c.title, i + 1));
-  const product = db.prepare("INSERT INTO products VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  const variant = db.prepare("INSERT INTO variants VALUES (?, ?, ?, ?, ?, ?)");
-  const review = db.prepare("INSERT INTO reviews (product, author, text, approved) VALUES (?, ?, ?, ?)");
-  const badge = db.prepare("INSERT INTO badges (product, text, position) VALUES (?, ?, ?)");
-  const related = db.prepare("INSERT INTO related (product, other, position) VALUES (?, ?, ?)");
+  db.prepare("INSERT INTO shop (id, name, phone, featured, updated_at) VALUES (1, ?, ?, ?, ?)").run(shop.shop.name, shop.shop.phone, shop.shop.featured, moment(0));
+  const category = db.prepare("INSERT INTO categories (id, title, position, updated_at) VALUES (?, ?, ?, ?)");
+  shop.categories.forEach((c, i) => category.run(c.id, c.title, i + 1, moment(0)));
+  const product = db.prepare("INSERT INTO products (id, slug, title, price, discount, discount_until, available, arrival, description, category, note, position, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const variant = db.prepare("INSERT INTO variants (sku, product, title, stock, position, shelf, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const review = db.prepare("INSERT INTO reviews (product, author, text, approved, updated_at) VALUES (?, ?, ?, ?, ?)");
+  const badge = db.prepare("INSERT INTO badges (product, text, position, updated_at) VALUES (?, ?, ?, ?)");
+  const related = db.prepare("INSERT INTO related (product, other, position, updated_at) VALUES (?, ?, ?, ?)");
   shop.products.forEach((p, i) => {
-    product.run(p.id, p.slug, p.title, p.price, p.discount?.percent ?? null, p.discount?.until ?? null, p.available ? 1 : 0, p.arrival, p.description, p.category, p.note, i + 1);
-    p.variants.forEach((v, at) => variant.run(v.sku, p.id, v.title, v.stock, at + 1, "A1"));
-    p.reviews.forEach((r) => review.run(p.id, r.author, r.text, r.approved ? 1 : 0));
-    p.badges.forEach((text, at) => badge.run(p.id, text, at + 1));
-    p.related.forEach((other, at) => related.run(p.id, other, at + 1));
+    const at = moment(i + 1);
+    product.run(p.id, p.slug, p.title, p.price, p.discount?.percent ?? null, p.discount?.until ?? null, p.available ? 1 : 0, p.arrival, p.description, p.category, p.note, i + 1, at);
+    p.variants.forEach((v, n) => variant.run(v.sku, p.id, v.title, v.stock, n + 1, "A1", at));
+    p.reviews.forEach((r) => review.run(p.id, r.author, r.text, r.approved ? 1 : 0, at));
+    p.badges.forEach((text, n) => badge.run(p.id, text, n + 1, at));
+    p.related.forEach((other, n) => related.run(p.id, other, n + 1, at));
   });
+  for (const table of ["shop", "categories", "products", "variants", "reviews", "badges", "related"]) db.exec(keeping(table));
   db.exec("COMMIT;");
   db.close();
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
   const count = Number(process.argv[2] ?? 1000);
-  mkdirSync(new URL("../data/", import.meta.url), { recursive: true });
-  await write(fileURLToPath(new URL("../data/catalog.db", import.meta.url)), generate(count));
-  console.log(`data/catalog.db: ${count} products`);
+  await write(fileURLToPath(new URL("./shop.db", import.meta.url)), generate(count));
+  console.log(`shop/shop.db: ${count} products`);
 }

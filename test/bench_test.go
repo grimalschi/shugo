@@ -11,10 +11,14 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+
+	"github.com/grimalschi/shugo/internal/adapter"
+	"github.com/grimalschi/shugo/internal/project"
 )
 
-// benchCatalogue builds the shop of examples/catalog with the given number of
-// products. The number comes from SHUGO_BENCH_SIZE, 1000 if it is not set.
+// benchCatalogue makes the shop of examples/catalog with the given number of
+// products and syncs its tables into the data database of the site. The
+// number comes from SHUGO_BENCH_SIZE, 1000 if it is not set.
 func benchCatalogue(b *testing.B) (*site, int) {
 	b.Helper()
 	size := 1000
@@ -25,11 +29,23 @@ func benchCatalogue(b *testing.B) (*site, int) {
 	if err := os.CopyFS(s.root, os.DirFS("../examples/catalog")); err != nil {
 		b.Fatal(err)
 	}
-	os.RemoveAll(filepath.Join(s.root, "_build"))
-	generate := exec.Command("node", "scripts/generate.mjs", strconv.Itoa(size))
+	for _, made := range []string{"_build", "data"} {
+		os.RemoveAll(filepath.Join(s.root, made))
+	}
+	generate := exec.Command("node", "shop/generate.mjs", strconv.Itoa(size))
 	generate.Dir = s.root
 	if out, err := generate.CombinedOutput(); err != nil {
 		b.Fatalf("%v: %s", err, out)
+	}
+	p, err := project.Open(s.root)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if s.runtime != "" {
+		p.Config.Runtime = s.runtime
+	}
+	if _, err := adapter.Sync(p, adapter.Options{}); err != nil {
+		b.Fatal(err)
 	}
 	return s, size
 }
