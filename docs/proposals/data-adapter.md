@@ -1,6 +1,6 @@
 # Data adapter
 
-How data from any source — a CMS, an API, files, another database — gets into the project database. The author of the project decided the scheme on 23 November 2026. None of it is done yet.
+How data from any source — a CMS, an API, files, another database — gets into the project database. The author of the project decided the scheme on 23 November 2026, and its core was done the same day: [Data loading](../../spec/data-loading.md#data-from-sources-srcdata) says how to use it, and [Data adapter](../data-adapter.md) how it works. This proposal keeps the decisions and what is still to do.
 
 Today any program fills the project database with plain SQL, as the catalog stand does, and Shugo does the rest itself: its triggers keep a journal of every row added, changed and removed, an update computes only what read the changed rows ([Change tracking](../change-tracking.md)), and it builds the indexes the queries of the pages need. The adapter adds one way of keeping the database in line with a source that every project shares.
 
@@ -135,32 +135,37 @@ SQLite has no type for dates: a date is kept as text or as a number, and its dat
 
 ## Proposal, pending approval
 
-### How `shugo update` syncs
+### Done, pending approval
 
-Go bundles the files of `src/data/` with esbuild, as it does the code of the pages, and runs them in Bun or Node, the `runtime` of `shugo.json`, in a process of its own: this code may wait, as `await fetch` does, and the keys of the sources come from the environment. A page that imports a file of `src/data/` for more than its types is an error of the build: pages read the tables with `query`.
+On 23 November 2026, the same day as the decisions, `shugo update` learnt to sync the tables of `src/data/`, as [Data adapter](../data-adapter.md) describes: bundled by esbuild and run in a process of their own; rows checked and laid into a staging database; applied in one transaction, only the rows that differ, so the journal gets exactly the changes; `-since`, `-table`, `-allow-removal`; a lock, so that two updates do not run at once. A full list that would remove more than ten rows and more than half of a table stops the update unless `-allow-removal` lets it, as proposed below; the author has not approved it yet.
 
-One run, then it exits:
+The examples catalog, search and inside take their data the way sites will: each has a source of its own — the database of a shop with `updated_at` and `deleted_at`, JSON files — and `src/data/` reads it. The catalog stand changes the shop's database and runs `shugo update -since last`. With 100,000 products, all 21 changes computed what they should, and the site exported step by step matched the one built from scratch, file for file ([results](../../examples/catalog/README.md#results)).
 
-1. Calls the functions of the chosen tables: `since(moment)` where the update asks for changes and the table has it, `all()` otherwise.
-2. Lays their rows into a staging database next to the data database, which is not touched yet.
-3. Applies the staging database in one transaction, together with the new moment of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
-4. Computes again what read a changed column, as `shugo update` always has.
+### Still to do
 
-A failure in the first three steps leaves the data, the moments and the site as they were, and the next update asks the same again. A failure in the fourth, such as an error in a template, leaves the new data in the database and the site as it was; the next update computes what is left, since the journal keeps the changes until an update has dealt with them.
+- **Forgetting a table's moment when its code changes.** When the file of a table changes, or a module it imports, as esbuild tells, Shugo forgets the moment of that table, and the next `-since last` calls its `all()`: rows synced before may lack a field the new code gives.
+- **A page that imports `src/data/`** for more than its types is an error of the build: pages read the tables with `query`.
+- **`query` gives back what the table gave:** `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
+- **The types of `query` from `src/data/`**, in a file of types Shugo writes, a line per table. Checked with TypeScript 5.9.3: with the file, `query` knows the tables and their rows; without it, as in a project without `src/data/`, any table and any row pass. The package `shugo` finds it through a path that falls back to its own file of no tables.
 
-When the code of a table changes — its file, or a module it imports, as esbuild tells — Shugo forgets the moment of that table, and the next `-since last` calls its `all()`: rows synced before may lack a field the new code gives.
+  ```ts
+  // written by shugo
+  export interface Tables {
+    products: Omit<Awaited<ReturnType<typeof import("../../src/data/products").all>>[number], "deleted_at">
+  }
+  ```
 
-A full list that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than a source that lost most of its records. `shugo update -allow-removal` removes them.
+- **Bundles that do not change are not built again.** esbuild builds the tables at every update, a few milliseconds that an update without changes could save.
+
+### Around the update
 
 A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo update -since last`, and the update reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
 
 Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
 
-When the adapter is done, the examples take their data the way sites will. catalog, search and inside get `src/data/` and a source of their own — the database of the shop with `updated_at` and `deleted_at`, small files — and their stands change the source, not the database of Shugo. The numbers of the catalog stand will then include the sync; its report should keep the computing of the pages apart, to compare with the numbers of today.
-
 ### Measured on a prototype
 
-Prototypes of 23 November 2026 ran the scheme against a small stand-in for a CMS, on Node, with the real `shugo update`: first with a single `src/data.ts`, then with the folder `src/data/`, `all` and `since`. Both gave the same results.
+Before the sync was done in Shugo, prototypes of 23 November 2026 ran the scheme against a small stand-in for a CMS, on Node, with the real `shugo update`: first with a single `src/data.ts`, then with the folder `src/data/`, `all` and `since`. Both gave the same results.
 
 | Change in the CMS | What the table returned | What happened to the site |
 | --- | --- | --- |
@@ -174,20 +179,6 @@ Prototypes of 23 November 2026 ran the scheme against a small stand-in for a CMS
 - An update that finds no changes took 0.15–0.2 s on Node: 0.11–0.13 s to call the tables and lay out their rows — Node starting, the modules loading, the requests — about 30 ms to apply them, the step Go would do, and 10 ms to compute.
 - `-table products` called only `products`; a misspelt export, a row without `updated_at` in a table with `since`, and a name without a file stopped the update with a message.
 - The full load measured on 20 November 2026 holds for the comparison: the 950,686 records of the catalog stand, 100,000 products in seven tables, were written to a staging database in 1.6–1.7 s on Bun and compared by SQLite in 1.9–2.1 s. The journal got exactly the 40 rows that differed, and nothing when nothing had changed. That is about 3.5 s per million records, not counting reading the source.
-
-### What Shugo still lacks
-
-- The sync in `shugo update`, with the staging database and the comparison in Go.
-- `query` giving back what the function returned: `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
-- A column that appears in the rows is added to its table; the site is then computed whole once, as after any change of a table.
-- The file of types, a line per file of `src/data/`. Checked with TypeScript 5.9.3: with the file, `query` knows the tables and their rows; without it, as in a project without `src/data/`, any table and any row pass. The package `shugo` finds it through a path that falls back to its own file of no tables.
-
-  ```ts
-  // written by shugo
-  export interface Tables {
-    products: Omit<Awaited<ReturnType<typeof import("../../src/data/products").all>>[number], "deleted_at">
-  }
-  ```
 
 ### Indices
 
@@ -226,4 +217,4 @@ It is worth returning to this when you need a library that has only an asynchron
 - A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
 - Images from the source: a table downloads them into the project along with the data ([Images](images.md)).
 - Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
-- How `shugo update` syncs inside, the forgetting of a table's moment after a change of its code, the stop on a mass removal and the examples, above, wait for the decision of the author.
+- What is done of the sync, and the stop on a mass removal, wait for the approval of the author; what is still to do, above, for the decision.

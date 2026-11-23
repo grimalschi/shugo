@@ -9,7 +9,7 @@ The document describes where the data for pages comes from and when they are loa
 - The framework is not tied to a data source: it can be a database, file or someone else's API. What has changed is determined by comparison, not tracking the source.
 - While each update, the process starts anew and loads all the data; then the result is compared to the past. *Replaced by solutions from 20 November 2026 year:* update recognizes changes from the database log and calculates only what they touched - [Change tracking](../docs/change-tracking.md#decisions).
 - Updating part of the data on signals from sources is a good idea for the future. *Updated 21 November 2026 year:* point data changes bring adapter — [proposal](../docs/proposals/data-adapter.md). *Changed on 23 November 2026:* a table of `src/data/` with a function `since(moment)` returns only the rows changed after the moment, and deleted rows with `deleted_at`.
-- The framework stores a copy of the project data in SQLite; data from the source brings an adapter to it: [Data adapter](../docs/proposals/data-adapter.md). *23 November 2026:* the adapter is the folder `src/data/`; every file in it is a table named after the file, its `all()` returns the rows, and `shugo update` writes them before it computes the pages. Not done yet.
+- The framework stores a copy of the project data in SQLite; data from the source brings an adapter to it: [Data adapter](../docs/proposals/data-adapter.md). *23 November 2026:* the adapter is the folder `src/data/`; every file in it is a table named after the file, its `all()` returns the rows, and `shugo update` writes them before it computes the pages. Done the same day: [Data from sources](#data-from-sources-srcdata). The decisions and how the day went are in the [proposal](../docs/proposals/data-adapter.md#decisions).
 - Pages are calculated without waiting: `await`, `getStaticPaths` synchronous is not in the code of pages and components. The wait is left from the first version, where the code itself loaded data over the network. 21 solved on November 2026 year.
 - `await` at the top level `<script module>` is also prohibited - intentionally, until you see where the wait is needed: so are the data that go past the base (the decision of the author of the project 22 November 2026 years). *Cancelled by the decision of the author of the project 23 November 2026 year: at the top level `<script module>` and site modules `await` again works.*
 - The query constructor remains as it is; a new one is added as needed, and the first in line is to track the links between tables (21 solution of November 2026 year).
@@ -35,11 +35,57 @@ The page renders Svelte in the same process JS, where its code and queries are e
 
 The function from the module in `src/lib/` can also ask the base: `query` is imported from the module `shugo` in any file. The query belongs to what is being calculated, a page or common component that called the function. At the top level of the module, the request is an error: nothing is calculated there yet.
 
+### Data from sources: `src/data/`
+
+The data of a site usually lives somewhere else: in a CMS, an API, files, the database of a shop. Every file of `src/data/` is a table of the data database, named after the file, and reads its source:
+
+```ts
+// src/data/products.ts: the table products
+import { cms } from "@/lib/cms"
+
+const row = (p) => ({ id: p.id, slug: p.slug, title: p.title, price: p.price_cents, updated_at: p.updated_at, deleted_at: p.deleted_at })
+
+// All the products.
+export async function all() {
+  return (await cms("/api/products")).map(row)
+}
+
+// The products changed or deleted after the moment.
+export async function since(moment: Date) {
+  return (await cms("/api/products", { updated_after: moment, with_deleted: true })).map(row)
+}
+```
+
+- `all()` is required: it returns every row the source has. `since(moment)` may be left out: it returns the rows changed after `moment`, a `Date`. A file exports these two and types only; anything else is an error, so that a misspelt `sinse` does not pass.
+- A row is a plain object with an `id`, a text or a number, unique in the table. Its fields are the columns: text, numbers, `true` and `false`, `Date`, objects and lists. A column holds one kind of value in all rows; a row without a field leaves the column empty. No schema is written: the kinds come from the values.
+- A row with `deleted_at` is a row the source deleted: the table loses it, and the column `deleted_at` is not kept. In a table with `since()`, every row of both functions has `updated_at`.
+- Code that tables share lives in `src/lib/`. Two tables that come from one request share a module there: it runs once per update. The pages never import `src/data/`; they read the tables with `query`.
+- The files run in Bun or Node, the `runtime` of the project, in a process of their own and in the folder of the project, so `readFileSync("source/items.json")` reads a file beside it. They may wait: `await fetch(…)` is at home here. Keys of a source come from the environment.
+
+`shugo update` calls the tables first, then computes the pages:
+
+```
+shugo update                                     all() of every table; then the site
+shugo update -since last                         since() where a table has it: what changed since the last update
+shugo update -since 2026-11-23T12:00:00Z         since() from this moment, or -since 1795435200 in seconds of Unix time
+shugo update -table products,categories          only these tables, by commas or by repeating the option
+```
+
+- Without `-since`, every table gives all its rows: new ones are added, changed ones changed, and a row the list lacks is removed. With `-since`, a table that has `since()` gives only its changes; a table without it, or one never synced, gives all its rows.
+- `-since last` is the latest `updated_at` or `deleted_at` the table has given, less a minute, by the clock of the source: a row that comes again unchanged changes nothing. A moment given to `-since` goes to the tables as it is, for repairs.
+- Only the rows that differ from what the data database holds are written, in one transaction, so the journal gets exactly the changes and the update computes only what read them. A failure of a table, or a row that breaks the rules, leaves the data and the site as they were.
+- A list from `all()` that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than one that lost its records. `-allow-removal` lets it.
+- A file of `src/data/` that is removed takes its table with it at the next update of every table.
+- `shugo build` and `shugo dev` do not call the tables: build computes the site from the database as it is, and dev computes again when an update changes the database.
+- When to update is decided outside Shugo: cron, CI, a receiver of webhooks or a person runs `shugo update`. An update that starts while another runs waits for it.
+
+The tables write into the data database that `shugo.json` names. A project can still write it with other programs, as before: their changes reach the pages through the journal the same way, as long as they leave the tables of `src/data/` to `shugo update`. How the update syncs is in [Data adapter](../docs/data-adapter.md).
+
 ### Data from other locations
 
 What was read from outside the database -- a file at the time of computing, a network, a value that the module stored between pages -- does not track changes: `shugo update` will not notice them. `shugo build` will compute and reread them, and `shugo update -check` will name the pages that depend on them.
 
-The file can be imported: `import posts from "../../data/posts.json"`. Then it becomes part of the compiled code, and after changing it, the project is compiled again. `shugo update` does it himself.
+The file can be imported: `import posts from "../../data/posts.json"`. Then it becomes part of the compiled code, and after changing it, the project is compiled again. `shugo update` does it himself. A table of `src/data/` that reads the file is the better way for data: then a change of it computes only what read the changed rows.
 
 ### Without waiting
 

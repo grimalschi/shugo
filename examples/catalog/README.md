@@ -42,7 +42,35 @@ Only the list of product URLs specifies columns. Each page depends on the column
 
 ## Results
 
-The November 22, 2026 benchmark used Bun on eight cores and an ext4 filesystem. Svelte 5.59.1 compiled and rendered the templates. The run included 100,000 products, 104,202 pages, and 100,009 shared blocks.
+### With the data adapter, November 23, 2026
+
+The stand took its data from the shop's own database through `src/data/`, with Bun on eight cores and an ext4 filesystem. The run included 100,000 products, 104,202 pages, and 100,009 shared blocks. All 21 changes computed what they should, and the site exported step by step matched the one built from scratch file for file.
+
+- The first `shugo update` synced 950,692 rows of seven tables in 5.6 s, then built the site in 15.9 s, including 0.8 s to create nine indexes. The first export took 5.3 s.
+- After a change, `shugo update -since last` synced in about 0.1 s: Bun starting, the tables asking the shop's database for what changed, and the rows that differ written in one transaction. Computing the pages took what it took before the adapter.
+- Changing one price synced in 100 ms and computed one page and one card in 30 ms; the whole command took 140 ms. The HTML changed on seven pages, and the export took 8 ms.
+- Changing an unread column on 5,000 products synced the 5,000 rows in 342 ms and computed nothing.
+- An update that found nothing new took 139 ms in all.
+
+| Change | Rows | Pages / shared blocks evaluated | Pages with changed HTML | Sync (ms) | Update (ms) | Command (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No changes | 0 | 0 / 0 | 0 | 125 | 4 | 139 |
+| Unread column on every 20th product | 5,000 | 0 / 0 | 0 | 342 | 94 | 448 |
+| Price of one product | 1 | 1 / 1 | 7 | 100 | 30 | 140 |
+| Prices of 20 products | 20 | 20 / 20 | 70 | 142 | 48 | 203 |
+| Title of the featured product | 1 | 1 / 2 | 104,202 | 120 | 128 | 261 |
+| Footer phone number | 1 | 0 / 1 | 104,202 | 98 | 110 | 218 |
+| Move a product to another category | 1 | 168 / 1 | 104,202 | 135 | 319 | 469 |
+| Approved review text | 1 | 1 / 0 | 1 | 131 | 33 | 175 |
+| Stock of one variant | 1 | 1 / 0 | 1 | 96 | 27 | 134 |
+| Delete the last product | 15 | 89 / 0 | 88 | 101 | 383 | 495 |
+| Add a product | 5 | 86 / 2 | 104,202 | 99 | 472 | 582 |
+
+Exports that rewrote every file took 8.0–8.5 s in this run, against 4.4–4.6 s on November 22; the code of the export did not change.
+
+### Before the adapter, November 22, 2026
+
+The stand wrote the data database of Shugo with SQL itself. The November 22, 2026 benchmark used Bun on eight cores and an ext4 filesystem. Svelte 5.59.1 compiled and rendered the templates. The run included 100,000 products, 104,202 pages, and 100,009 shared blocks.
 
 - The initial build took 14.6 s, including 0.8 s to create eight indexes automatically. The first export took 3.5 s.
 - Changing one price evaluated one page and one card and changed the HTML on seven pages. The update took 31 ms, the full command took 39 ms, and the export took 7 ms.
