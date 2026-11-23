@@ -242,9 +242,9 @@ warning: src/pages/index.svelte:7:9: onclick does nothing on a static page: the 
 ```
 
 - A static page shows its own template, its layouts, and every template they import through any chain of modules. An island ends that chain.
-- Shugo does not warn about a template that an island also renders, either directly or through other components and modules, because these features work there. It never checks `.island.svelte` files. A component shared by a page and an island, such as a product card, can keep its handlers. Shugo also does not warn about a template that no page shows.
+- Shugo does not warn about a template that an island also renders, either directly or through other components and modules, because these features work there. It never checks `.island.svelte` files. A component shared by a page and an island, such as a product card, can keep its handlers. Shugo also does not warn about a template that no page shows, or about a Svelte component from an npm package, which the site cannot change.
 - The build continues, and the page output does not change.
-- `$derived`, `$props`, `$bindable`, `bind:` on a component, and `onDestroy` work on the server and produce no warning. A function passed to a component as a prop, such as `onclick={…}` on `<Card>`, is checked where the component's element receives it.
+- `$derived`, `$props`, `$bindable`, `bind:` on a component, and `onDestroy` work on the server and produce no warning. If a file declares its own `state` or `effect` without a rune, or receives it from `$props()`, Svelte treats `$state(…)` or `$effect(…)` as a store subscription, and Shugo does not report it either. A function passed to a component as a prop, such as `onclick={…}` on `<Card>`, is checked where the component's element receives it.
 - The rules are listed in `browserOnly` in `internal/svelte/compile.mjs`. Each rule has a code, the AST node types it inspects, and a message. See [decision 60](decisions.md#60-warnings-of-what-works-only-in-a-browser).
 
 ## Open questions

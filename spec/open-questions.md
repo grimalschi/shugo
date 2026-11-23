@@ -17,6 +17,8 @@ There is nothing to wait on the page: `await` in `<script>` and in the markup - 
 
 **The Council:** a): One entry that does nothing on the page is less error for the agent.
 
+*Since 23 November 2026 the build warns of what works only in a browser in a template that a static page shows, by a list of rules ([60](decisions.md#60-warnings-of-what-works-only-in-a-browser)). Answer b) would be one more rule of that list; `{#await}` given a promise, which shows only its pending branch on a static page, waits for the same answer.*
+
 ### 2. Reading past the database: files in the page code
 
 The code of the pages can read the file immediately, without waiting: `readFileSync` from `node:fs`, and at the top of the module - and wait for the network, `await fetch(…)`. This update does not track the file, and the page remains the same until it is calculated by `shugo build` or finds `shugo update -check`. The file that is imported, `import posts from "../../data/posts.json"`, is part of the code, and changing it reassembles the project; it's not about it.

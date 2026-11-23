@@ -48,7 +48,7 @@ Svelte renders the HTML. The tests compare the final pages with Svelte's output 
 - **Random pages.** `TestRandomPages` generates pages and computes their HTML with an independent Go model. That model matched Svelte 5.59.1 on 400 random pages.
 - **Comparison.** The tests strip hydration markers from Svelte's reference output and remove the generated style class from both outputs. The reference file paths differ, so their Svelte CSS hashes differ too.
 
-When upgrading Svelte, update `Version` in `internal/svelte/svelte.go`, the dependency in `npm/shugo/package.json`, the repository and `test/svelte` manifests, and the reference outputs together. Then check the island SSR programs against Svelte's HTML again. [Island SSR program](islands.md#island-ssr-program)
+When upgrading Svelte, update `Version` in `internal/svelte/svelte.go`, the dependency in `npm/shugo/package.json`, the repository and `test/svelte` manifests, and the reference outputs together. Then check the island SSR programs against Svelte's HTML again. [Island SSR program](islands.md#island-ssr-program) The browser-only rules in `internal/svelte/compile.mjs` read Svelte's AST and copy its list of runes. Compare that list with `RUNES` in Svelte's `src/utils.js`, and run `TestBrowserOnly`.
 
 ## Compilation benchmarks
 
