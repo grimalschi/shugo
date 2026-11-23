@@ -11,6 +11,7 @@ Shugo pages, layouts, and components are Svelte 5 components in `.svelte` files.
 | Component CSS, including the `svelte-…` class, rewritten selectors, and unused selector detection | Svelte with `css: "external"` | Shugo collects the emitted CSS into a file in `internal/compile/styles.go` |
 | TypeScript types | Svelte erases types in `<script lang="ts">` and rejects constructs that emit JavaScript, such as `enum`. esbuild handles `.ts` modules. | `internal/svelte/compile.mjs`, `internal/compile/build.go` |
 | Checks for the document shell, islands, legacy Shugo tags, Svelte 4 slots, and `runes={false}`, plus a diagnostic for markup inside `{…}` | Shugo uses the AST and diagnostics from the same Svelte compile call. | `internal/svelte/compile.mjs` |
+| Warnings about features that work only in the browser, such as `onclick`, `$state`, `$effect`, and `onMount` | Shugo's `browserOnly` rules find them in the same AST. The build reports them for templates that pages and layouts import, directly or through other modules, unless an island also renders the template. | `internal/svelte/compile.mjs`, `internal/compile/build.go` |
 | Layout imports and a diagnostic for type imports missing `type` | Shugo's bundler | `internal/compile/build.go` |
 | npm packages, including resolution to the pinned `svelte` dependency and diagnostics for missing packages, incompatible Svelte versions, SvelteKit modules, and unsupported file types | Shugo's bundler, at the import site | `internal/compile/packages.go` |
 | Svelte components from npm packages, compiled as written, with or without runes, without Shugo's checks or warnings, and only when the bundle uses them | Svelte's `compile`, run again by the bundler for each component the output keeps | `internal/svelte/compile.mjs`, `internal/compile/packages.go` |
@@ -34,6 +35,7 @@ Svelte's `render()` returns the head and body separately. Shugo inserts them int
 - **Layout rendering.** Shugo renders layouts separately from their pages and nested layouts. The context a layout sets with `setContext` is available to its own components. IDs from `$props.id()` in a layout start with its file number, for example `b3-s1`.
 - **Runes only.** Templates compile with `runes: true`, so Svelte rejects `export let`, `$:`, and other Svelte 4 syntax. With runes enabled, Svelte accepts `<slot>`, `slot="…"`, `let:`, and `<svelte:fragment>` with a warning. Shugo rejects these and suggests snippets, which let a shared block render content supplied by its call site.
 - **Browser-only warnings.** Shugo suppresses warnings such as `state_referenced_locally` for static pages because they render once. The island compilation emits these warnings because islands can update in the browser.
+- **Browser-only features.** Svelte compiles event handlers, `$state`, `$effect`, `onMount`, element bindings, actions, transitions, and attachments for the server without a warning, because the same component may also run in the browser. Shugo knows which templates only static pages show and warns about these features there. [Browser-only features](../spec/templates.md#browser-only-features)
 
 ## Validation
 

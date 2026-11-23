@@ -4,8 +4,10 @@
 //
 //   { path, source }                a template: the code Svelte compiled for
 //                                   a server, its source map, the styles of
-//                                   the component, the warnings of Svelte and
-//                                   what Shugo needs to know of the file
+//                                   the component, the warnings of Svelte,
+//                                   what Shugo needs to know of the file and
+//                                   where it uses what works only in a
+//                                   browser
 //   { path, source, module }        a module with runes, a .svelte.js file:
 //                                   its code for a server
 //   { path, source, library }       a component of a package of npm: as a
@@ -61,6 +63,7 @@ function compileTemplate(path, input) {
     warnings: result.warnings
       .filter((w) => !staticPages.has(w.code) && !look.quiet.has(w.position?.[0]))
       .map((w) => problem(source, w.position?.[0] ?? 0, w.message)),
+    browserOnly: look.browser(result.ast),
     facts: look.facts,
   };
 }
@@ -177,6 +180,152 @@ const staticPages = new Set([
   'store_rune_conflict',
 ]);
 
+// What works only in a browser. A page of a static site is HTML that Svelte
+// renders once, on a server, and none of its code runs in the browser: there
+// these do nothing, and Svelte says nothing of it, since the same file may be
+// a part of an island too, compiled for the browser. A rule has a code, the
+// types of the nodes it looks at, of the markup and of the scripts, and finds
+// what to say of one such node, or nothing; it is given the node, the node of
+// the markup it stands on, and the Look of the file. The build warns of what
+// the rules found in a template that a page shows and no island does: see
+// Template.BrowserOnly in svelte.go. A component of a package is not looked
+// at: the site cannot change it. A new rule goes here, with its cases in
+// TestBrowserOnly.
+const renderedOnce = 'the page is rendered once, on the server';
+const makeIsland = 'make the part that needs the browser an .island.svelte component';
+const browserOnly = [
+  {
+    // Svelte leaves out of the HTML of a server an attribute that starts
+    // with on and holds an expression, as is_event_attribute of Svelte
+    // tells it, and the event directive of Svelte 4.
+    code: 'static_event_handler',
+    types: ['Attribute', 'OnDirective'],
+    find(node, parent) {
+      if (!elements.has(parent?.type)) return;
+      if (node.type === 'OnDirective') return `on:${node.name} does nothing on a static page: ${renderedOnce}, and Svelte leaves the handler out of its HTML; ${makeIsland}`;
+      if (node.name.startsWith('on') && isExpression(node)) return `${node.name} does nothing on a static page: ${renderedOnce}, and Svelte leaves the handler out of its HTML; ${makeIsland}`;
+    },
+  },
+  {
+    code: 'static_state',
+    types: ['CallExpression'],
+    find(node, parent, look) {
+      const rune = look.rune(node.callee);
+      if (rune === '$state' || rune === '$state.raw') return `${rune} does nothing on a static page: ${renderedOnce}, and nothing on it changes, so ${rune}(x) is just x; write the value itself, or ${makeIsland}`;
+    },
+  },
+  {
+    code: 'static_effect',
+    types: ['CallExpression'],
+    find(node, parent, look) {
+      const rune = look.rune(node.callee);
+      if (rune === '$effect' || rune === '$effect.pre' || rune === '$effect.root') return `${rune} never runs on a static page: effects run in the browser, and ${renderedOnce}; compute the value in the script, or ${makeIsland}`;
+    },
+  },
+  {
+    code: 'static_mount',
+    types: ['CallExpression'],
+    find(node, parent, look) {
+      if (look.svelteFunction(node.callee) === 'onMount') return `onMount never runs on a static page: components mount in the browser, and ${renderedOnce}; ${makeIsland}`;
+    },
+  },
+  {
+    // What a binding of a component passes, Svelte passes on a server too;
+    // an element and the component itself are in the browser alone.
+    code: 'static_binding',
+    types: ['BindDirective'],
+    find(node, parent) {
+      if (elements.has(parent?.type) || node.name === 'this') return `bind:${node.name} binds nothing on a static page: ${renderedOnce}, and the variable keeps the value it has there; ${makeIsland}`;
+    },
+  },
+  {
+    code: 'static_action',
+    types: ['UseDirective'],
+    find: (node) => `use:${node.name} never runs on a static page: actions run in the browser, and ${renderedOnce}; ${makeIsland}`,
+  },
+  {
+    code: 'static_transition',
+    types: ['TransitionDirective', 'AnimateDirective'],
+    find(node) {
+      if (node.type === 'AnimateDirective') return `animate:${node.name} never plays on a static page: animations run in the browser, and ${renderedOnce}; ${makeIsland}`;
+      const directive = node.intro && node.outro ? 'transition' : node.intro ? 'in' : 'out';
+      return `${directive}:${node.name} never plays on a static page: transitions run in the browser, and ${renderedOnce}; ${makeIsland}`;
+    },
+  },
+  {
+    code: 'static_attachment',
+    types: ['AttachTag'],
+    find: () => `{@attach …} never runs on a static page: attachments run in the browser, and ${renderedOnce}; ${makeIsland}`,
+  },
+  {
+    // On a server every value of the module is undefined.
+    code: 'static_window',
+    types: ['ImportDeclaration'],
+    find(node) {
+      if (node.source.value === 'svelte/reactivity/window' && node.specifiers.length > 0) {
+        return `svelte/reactivity/window gives nothing on a static page: ${renderedOnce}, where innerWidth.current and the rest are undefined; ${makeIsland}`;
+      }
+    },
+  },
+];
+
+// The rules of browserOnly by the types of nodes they look at.
+const browserRules = new Map();
+for (const rule of browserOnly) {
+  for (const type of rule.types) browserRules.set(type, [...(browserRules.get(type) ?? []), rule]);
+}
+
+// The nodes that stand for an element of the page in the browser, where
+// handlers, bindings and actions would work.
+const elements = new Set(['RegularElement', 'SvelteElement', 'SvelteWindow', 'SvelteDocument', 'SvelteBody']);
+
+// isExpression tells whether an attribute holds one expression, onclick={…}
+// or onclick="{…}", as is_expression_attribute of Svelte tells it.
+function isExpression(attribute) {
+  const { value } = attribute;
+  return (value !== true && !Array.isArray(value)) || (Array.isArray(value) && value.length === 1 && value[0].type === 'ExpressionTag');
+}
+
+// The runes of Svelte 5.59.1, as is_rune of Svelte knows them.
+const runes = new Set([
+  '$state', '$state.raw', '$state.eager', '$state.snapshot', '$derived', '$derived.by', '$props', '$props.id', '$bindable',
+  '$effect', '$effect.pre', '$effect.tracking', '$effect.root', '$effect.pending', '$inspect', '$inspect().with', '$inspect.trace', '$host',
+]);
+
+// keypath returns what a callee is written as, $state.raw or
+// $inspect().with, as get_global_keypath of Svelte reads it; nothing for a
+// computed one.
+function keypath(node) {
+  let path = '';
+  for (; node.type === 'MemberExpression'; node = node.object) {
+    if (node.computed || node.property.type !== 'Identifier') return;
+    path = '.' + node.property.name + path;
+  }
+  if (node.type === 'CallExpression' && node.callee.type === 'Identifier') {
+    path = '()' + path;
+    node = node.callee;
+  }
+  if (node.type === 'Identifier') return node.name + path;
+}
+
+// boundNames returns the names a pattern of a declaration binds.
+function boundNames(pattern) {
+  switch (pattern?.type) {
+    case 'Identifier':
+      return [pattern.name];
+    case 'ObjectPattern':
+      return pattern.properties.flatMap((p) => boundNames(p.type === 'RestElement' ? p.argument : p.value));
+    case 'ArrayPattern':
+      return pattern.elements.flatMap(boundNames);
+    case 'RestElement':
+      return boundNames(pattern.argument);
+    case 'AssignmentPattern':
+      return boundNames(pattern.left);
+    default:
+      return [];
+  }
+}
+
 // problem is a message about a place in a file: its line and its column,
 // both from 1, the column in characters.
 function problem(source, at, message) {
@@ -205,8 +354,9 @@ const oldTags = {
 // without parameters: a component that uses them depends on where it stands.
 const contextFunctions = new Set(['getContext', 'setContext', 'hasContext', 'getAllContexts', 'createContext']);
 
-// Look reads what Shugo needs to know of a template from its tree, and finds
-// the mistakes that are Shugo's own.
+// Look reads what Shugo needs to know of a template from its tree, finds
+// the mistakes that are Shugo's own, and, asked with browser, the uses of
+// what works only in a browser.
 //
 //   page     it imports page or paginate from the module shugo: it shows
 //            what differs from page to page
@@ -225,6 +375,8 @@ class Look {
     this.quiet = new Set(); // where a warning of Svelte is answered by Shugo
     this.facts = { page: false, context: false, id: false, select: false, renders: false, paths: false, islands: [] };
     this.islands = new Map(); // the name an island is imported under → { source, request }
+    this.svelteImports = new Map(); // the name a function of svelte is imported under → its name there, or * for the module
+    this.declared = new Map(); // a name the scripts declare at their top → what gives it its value
     if (ast.options?.runes === false) {
       const at = ast.options.attributes.find((a) => a.name === 'runes')?.start ?? ast.options.start;
       this.error(at, 'runes={false} turns on the syntax of Svelte 4, and the templates of Shugo are written with runes: take this option away, take props with $props() and write $derived(…) in place of $:');
@@ -245,6 +397,51 @@ class Look {
     this.errors.push(problem(this.source, at, message));
   }
 
+  // browser has the rules of browserOnly look at every node of the scripts
+  // and of the markup of the file's tree, and returns what they found in the
+  // order of the file: [{ code, line, column, message }].
+  browser(ast) {
+    const found = [];
+    for (const part of [ast.module, ast.instance, ast.fragment]) {
+      walk(part, (node, parent) => {
+        for (const rule of browserRules.get(node.type) ?? []) {
+          const message = rule.find(node, parent, this);
+          if (message) found.push({ at: node.start, code: rule.code, message });
+        }
+      });
+    }
+    found.sort((a, b) => a.at - b.at);
+    return found.map(({ at, code, message }) => ({ code, ...problem(this.source, at, message) }));
+  }
+
+  // rune returns the rune a call calls, as $state or $effect.pre, or
+  // nothing. A script cannot declare a name that starts with $, but $state
+  // is the store state, as Svelte reads it, when the file declares state
+  // otherwise than by a rune, or takes it from $props().
+  rune(callee) {
+    const path = keypath(callee);
+    if (!runes.has(path)) return;
+    const store = path.slice(1).split(/[.(]/)[0];
+    if (this.declared.has(store)) {
+      const init = this.declared.get(store);
+      const by = init?.type === 'CallExpression' ? keypath(init.callee) : undefined;
+      if (!runes.has(by) || (store !== 'props' && by === '$props')) return;
+    }
+    return path;
+  }
+
+  // svelteFunction returns the name in the module svelte of the function a
+  // call calls, onMount for onMount(…) or svelte.onMount(…), or nothing.
+  svelteFunction(callee) {
+    if (callee.type === 'Identifier') {
+      const name = this.svelteImports.get(callee.name);
+      return name === '*' ? undefined : name;
+    }
+    if (callee.type === 'MemberExpression' && !callee.computed && callee.object.type === 'Identifier' && this.svelteImports.get(callee.object.name) === '*') {
+      return callee.property.name;
+    }
+  }
+
   // shell tells, once for a template, that it writes the document around
   // the pages, which src/site.html writes.
   shell(node) {
@@ -255,6 +452,7 @@ class Look {
 
   script(script, module) {
     for (const node of script.content.body) {
+      this.declare(node.type === 'ExportNamedDeclaration' ? node.declaration : node);
       switch (node.type) {
         case 'ImportDeclaration':
           this.imports(node);
@@ -280,12 +478,33 @@ class Look {
     }
   }
 
+  // declare notes the names a statement at the top of a script declares,
+  // each with what gives it its value, as the scope of Svelte has them. The
+  // tree has no types: Svelte takes them away before.
+  declare(node) {
+    switch (node?.type) {
+      case 'ImportDeclaration':
+        for (const s of node.specifiers) this.declared.set(s.local.name, node);
+        break;
+      case 'VariableDeclaration':
+        for (const d of node.declarations) {
+          for (const name of boundNames(d.id)) this.declared.set(name, d.init);
+        }
+        break;
+      case 'FunctionDeclaration':
+      case 'ClassDeclaration':
+        this.declared.set(node.id.name, node);
+        break;
+    }
+  }
+
   imports(node) {
     const from = node.source.value;
     for (const s of node.specifiers) {
       const name = s.type === 'ImportSpecifier' ? s.imported.name ?? s.imported.value : s.type === 'ImportNamespaceSpecifier' ? '*' : 'default';
       if (from === 'shugo' && (name === 'page' || name === 'paginate' || name === '*')) this.facts.page = true;
       if (from === 'svelte' && (contextFunctions.has(name) || name === '*')) this.facts.context = true;
+      if (from === 'svelte' && name !== 'default') this.svelteImports.set(s.local.name, name);
       if (!from.endsWith('.island.svelte')) continue;
       if (name === 'default') this.islands.set(s.local.name, { source: from, request: false });
       else this.error(s.start, `import an island as a default component: import ${s.local.name} from "${from}"`);
@@ -393,16 +612,19 @@ function exportsName(node, name) {
   return node.specifiers.some((s) => (s.exported.name ?? s.exported.value) === name);
 }
 
-// walk calls visit for every node of a tree of JavaScript.
-function walk(node, visit) {
+// walk calls visit for every node of a tree of JavaScript, or of a template
+// with the JavaScript in it, with the node it stands in: an attribute stands
+// in its element.
+function walk(node, visit, parent = null) {
   if (node === null || typeof node !== 'object') return;
   if (Array.isArray(node)) {
-    for (const item of node) walk(item, visit);
+    for (const item of node) walk(item, visit, parent);
     return;
   }
-  if (typeof node.type === 'string') visit(node);
+  const typed = typeof node.type === 'string';
+  if (typed) visit(node, parent);
   for (const key in node) {
-    if (key !== 'metadata' && key !== 'loc') walk(node[key], visit);
+    if (key !== 'metadata' && key !== 'loc') walk(node[key], visit, typed ? node : parent);
   }
 }
 

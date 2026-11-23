@@ -84,7 +84,7 @@ A component can also be part of an island's dependency graph, where Svelte compi
 - The import prefix `@/` points to `src/`.
 - Svelte compiles rune modules such as `counter.svelte.ts` and `state.svelte.js`, as in SvelteKit. Import them as ordinary modules, for example `import { counter } from "@/lib/counter.svelte"`. On the server, `$state` holds a value. In an island, the rune module also runs in the browser.
 - Templates and their imports may use `svelte`, `svelte/store`, `svelte/reactivity`, `svelte/reactivity/window`, `svelte/easing`, `svelte/transition`, `svelte/animate`, `svelte/motion`, `svelte/events`, `svelte/attachments`, and `svelte/server` from Shugo's Svelte dependency. An import such as `svelte/legacy` reports an error listing the supported modules.
-- On the server, `$state(x)` yields `x`, `$derived(…)` is evaluated once, and `$effect` is skipped. Static pages render at build time. Put code that should run in the browser in an island.
+- On the server, `$state(x)` yields `x`, `$derived(…)` is evaluated once, and `$effect` is skipped. Static pages render at build time. Put code that should run in the browser in an island. The build warns about `$state`, `$effect`, and `onMount` in a template that a static page shows. See [Browser-only features](#browser-only-features).
 - Svelte rejects top-level `return` and `export default` in `<script>`.
 
 ### Text
@@ -119,7 +119,7 @@ Write JavaScript or TypeScript expressions inside braces. Use `{#each}` to repea
 - `null` and `undefined` omit the attribute. Other values render as they do in text. For example, `title={false}` produces `title="false"`.
 - HTML boolean attributes such as `disabled`, `checked`, `hidden`, and `selected` render by presence, for example `disabled=""`. A false value omits the attribute. An explicit empty string keeps it.
 - `class` accepts arrays and objects. Truthy array entries and object keys with truthy values contribute class names. You can also write `class:name={condition}` and `style:property={value}`.
-- Static output omits event handlers such as `onclick`, as well as `use:`, `{@attach …}`, and `transition:`. `bind:value` still writes the value. See [Scripts on a page](scripts.md) for browser code.
+- Static output omits event handlers such as `onclick`, as well as `use:`, `{@attach …}`, and `transition:`. `bind:value` still writes the value. The build warns about each of them in a template that a static page shows. See [Browser-only features](#browser-only-features), and [Scripts on a page](scripts.md) for browser code.
 
 ### Conditions
 
@@ -166,7 +166,7 @@ Write JavaScript or TypeScript expressions inside braces. Use `{#each}` to repea
 | `<svelte:head>` | Contributes a title, metadata, or other head markup from any component. Shugo inserts it at `%shugo.head%` in `src/site.html`. See [Layouts](layouts.md). |
 | `<svelte:element this={tag}>` | Renders a dynamic element. An empty tag name produces no output. |
 | `<svelte:boundary>` | Renders the contents or, when supplied, the `pending` snippet. Errors inside the boundary stop the build even if there is a `failed` snippet. |
-| `<svelte:window>`, `<svelte:document>`, `<svelte:body>` | Have no server-side effect. |
+| `<svelte:window>`, `<svelte:document>`, `<svelte:body>` | Have no server-side effect. Their handlers and bindings produce [warnings](#browser-only-features). |
 | `<svelte:options>` | Configures compilation. `css="injected"` puts component CSS in the page's `<head>`, and `runes={false}` reports an error. See [One stylesheet per site](styles.md#one-stylesheet-per-site). |
 | `<svelte:self>`, `<svelte:component this={…}>` | Work with Svelte deprecation warnings. Use a self-import for recursion and a variable as the tag name for dynamic components. |
 
@@ -189,6 +189,7 @@ Write JavaScript or TypeScript expressions inside braces. Use `{#each}` to repea
 | Hydration comments such as `<!--[-->`, `<!--]-->`, and `<!---->` | Writes the comments. | Removes them from static output. Keeps them in islands and in markup passed to `{@html}`. |
 | Layout | Renders with the page. | Renders separately. A layout's `setContext` applies within the layout, and nested layouts and pages have their own contexts. Layout IDs from `$props.id()` start with the layout's file number, as in `b3-s1`. |
 | Browser and reactivity warnings, including `state_referenced_locally`, `non_reactive_update`, `binding_property_non_reactive`, `perf_avoid_inline_class`, `perf_avoid_nested_class`, and `store_rune_conflict` | Reports these warnings. | Reports them for islands. Static pages render once at build time. |
+| Features that work only in the browser, such as `onclick` and `$state` | Compiles them for the server without a warning, because the component may also run in the browser. | Warns about them in templates that a static page shows. See [Browser-only features](#browser-only-features). |
 
 ### Compiler diagnostics
 
@@ -218,9 +219,37 @@ Shugo shows Svelte's messages and help links at `https://svelte.dev/e/…`, and 
 | Importing a type as a value, such as `import { Product } from "@/lib/shop"` | The build reports `No matching export` and suggests `import type`. |
 | An in-place component renders itself indefinitely | Shugo reports the component chain, such as `src/components/Tree.svelte shows itself without end: … → …`. |
 | An island with child content or directives, an island in `<svelte:head>` or a `<select>`, or `request:` on another tag | Shugo reports an error. See [Island tag](scripts.md#island-tag). |
+| `onclick`, `$state`, `$effect`, `onMount`, and other features that work only in the browser, in a template that a static page shows | Shugo warns that they do nothing there and suggests an island. See [Browser-only features](#browser-only-features). |
+
+### Browser-only features
+
+A static page is HTML that Svelte renders once on the server. None of the page's Svelte code runs in the browser. Svelte compiles the following features for the server without a warning, because the same component can be part of an island. Shugo warns about them in every template that a static page shows.
+
+| Code | Feature | Behavior on a static page |
+| --- | --- | --- |
+| `static_event_handler` | `onclick={…}` and other attributes that start with `on` and contain an expression, and Svelte 4 `on:click`, on an element, `<svelte:element>`, `<svelte:window>`, `<svelte:document>`, or `<svelte:body>` | Svelte omits the handler from the HTML. |
+| `static_state` | `$state(…)` and `$state.raw(…)`, including class fields | `$state(x)` yields `x`, and nothing changes it. |
+| `static_effect` | `$effect`, `$effect.pre`, and `$effect.root` | The effect never runs. |
+| `static_mount` | `onMount(…)` from `svelte`, under any import name, or `svelte.onMount(…)` through a namespace import | The callback never runs. |
+| `static_binding` | `bind:` on an element, and `bind:this` on a component | The variable keeps its server value. |
+| `static_action` | `use:` | The action never runs. |
+| `static_transition` | `transition:`, `in:`, `out:`, and `animate:` | Nothing plays. |
+| `static_attachment` | `{@attach …}` | The attachment never runs. |
+| `static_window` | An import from `svelte/reactivity/window` | `innerWidth.current` and the other values are `undefined`. |
+
+```text
+warning: src/pages/index.svelte:7:9: onclick does nothing on a static page: the page is rendered once, on the server, and Svelte leaves the handler out of its HTML; make the part that needs the browser an .island.svelte component
+```
+
+- A static page shows its own template, its layouts, and every template they import through any chain of modules. An island ends that chain.
+- Shugo does not warn about a template that an island also renders, either directly or through other components and modules, because these features work there. It never checks `.island.svelte` files. A component shared by a page and an island, such as a product card, can keep its handlers. Shugo also does not warn about a template that no page shows.
+- The build continues, and the page output does not change.
+- `$derived`, `$props`, `$bindable`, `bind:` on a component, and `onDestroy` work on the server and produce no warning. A function passed to a component as a prop, such as `onclick={…}` on `<Card>`, is checked where the component's element receives it.
+- The rules are listed in `browserOnly` in `internal/svelte/compile.mjs`. Each rule has a code, the AST node types it inspects, and a message. See [decision 60](decisions.md#60-warnings-of-what-works-only-in-a-browser).
 
 ## Open questions
 
+- Whether `{#await}` should warn when it receives a promise. On a static page it then shows its pending branch permanently. [Open question 1](open-questions.md#1-svelteboundary-on-static-page) asks the same about `<svelte:boundary>`.
 - The remaining compatibility differences are [listed above](#how-shugo-differs-from-svelte). The separate compatibility proposal was closed after Shugo adopted Svelte's compiler, renderer, and checks (November 22, 2026).
 - Interpolating an object as text is usually accidental. Consider a warning for it. Svelte does not currently warn.
 

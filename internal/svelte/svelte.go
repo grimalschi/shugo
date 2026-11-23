@@ -103,7 +103,14 @@ type Template struct {
 	CSS  string // the styles of the component, scoped to it by Svelte
 	// Warnings are what Svelte warns about in the template.
 	Warnings []Message
-	Facts    `json:"facts"`
+	// BrowserOnly are the places where the template uses what works only in
+	// a browser, each with the code of the rule that found it: an event
+	// handler, $state, $effect, onMount, a binding of an element, an action,
+	// a transition, an attachment, svelte/reactivity/window. They do nothing
+	// on a static page, and Svelte compiles them for a server without a word;
+	// in an island they work. The rules are browserOnly in compile.mjs.
+	BrowserOnly []Message `json:"browserOnly"`
+	Facts       `json:"facts"`
 }
 
 // Facts are what the framework needs to know of a template.
@@ -140,6 +147,9 @@ type Message struct {
 	Line   int    `json:"line"`   // from 1
 	Column int    `json:"column"` // from 1, in characters
 	Text   string `json:"message"`
+	// Code names the rule of Shugo that found it, as static_state; Svelte's
+	// own messages have none here.
+	Code string `json:"code,omitempty"`
 }
 
 // Mistakes are the mistakes found in a template.

@@ -32,7 +32,7 @@ The top-level `<script>` in a regular `.svelte` file runs during page computatio
 - Put standalone scripts in `public/` and reference them by URL.
 - Rendering a component with an embedded script ten times emits ten copies of the script.
 - Svelte accepts one top-level instance `<script>` per component. A second one is an error.
-- Static markup omits event bindings such as `onclick={…}`. Use an island for Svelte event handling in the browser.
+- Static markup omits event bindings such as `onclick={…}`. Use an island for Svelte event handling in the browser. The build warns about such handlers, `$state`, `onMount`, and other [browser-only features](templates.md#browser-only-features) in templates that a static page shows.
 
 Pass page data to an embedded script through attributes.
 
@@ -68,7 +68,7 @@ Import an island into a page and pass data as props. Use Svelte's runes, actions
 <Catalog request:initial={products} action="/catalog" />
 ```
 
-The `.island.svelte` suffix marks the hydration boundary for a component rendered by a server template. An island imported by another island is part of that island's Svelte component tree. A regular component such as `ProductCard.svelte` can work in both contexts if it takes data through props and uses only Svelte APIs. Call `query` from a server template and pass the result to the island.
+The `.island.svelte` suffix marks the hydration boundary for a component rendered by a server template. An island imported by another island is part of that island's Svelte component tree. A regular component such as `ProductCard.svelte` can work in both contexts if it takes data through props and uses only Svelte APIs. Call `query` from a server template and pass the result to the island. The build does not report browser-only features in a component that an island renders, even if a static page also shows it.
 
 `request:initial={products}` binds the `initial` prop to search results for the request URL. A `search` call during computation records a read of the initial results, including calls inside components and `getStaticPaths`. A call at module load records a site-wide read. A regular `initial={products}` prop passes the result from build-time computation.
 
