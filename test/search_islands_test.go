@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/grimalschi/shugo/internal/adapter"
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/server"
@@ -52,12 +53,15 @@ func (r searchResponse) ids() []string {
 }
 
 // TestSearchIslands exercises two source tables, the same Svelte island and
-// its browser API from the live Go server, then writes to the source journal.
+// its browser API from the live Go server, then changes the source of one
+// table and syncs it.
 func TestSearchIslands(t *testing.T) {
 	demo := filepath.Join("..", "examples", "search")
 	s := openSite(t, t.TempDir())
-	if err := os.CopyFS(filepath.Join(s.root, "src"), os.DirFS(filepath.Join(demo, "src"))); err != nil {
-		t.Fatal(err)
+	for _, folder := range []string{"src", "data"} {
+		if err := os.CopyFS(filepath.Join(s.root, folder), os.DirFS(filepath.Join(demo, folder))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	settings, err := os.ReadFile(filepath.Join(demo, "shugo.json"))
 	if err != nil {
@@ -66,11 +70,14 @@ func TestSearchIslands(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.root, "shugo.json"), settings, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	db, err := os.ReadFile(filepath.Join(demo, "scripts", "fixture.sql"))
-	if err != nil {
-		t.Fatal(err)
+	// The tables of data/ read the JSON files beside them.
+	sync := func(tables ...string) {
+		t.Helper()
+		if _, err := adapter.Sync(s.project(), adapter.Options{Tables: tables}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	s.sql(string(db))
+	sync()
 	if report := s.build(); report.SearchIndexes != 2 {
 		t.Fatalf("expected one index per source binding, report %+v", report)
 	}
@@ -181,7 +188,16 @@ func TestSearchIslands(t *testing.T) {
 		t.Fatalf("unregistered binding status: %d", status)
 	}
 
-	s.sql(`UPDATE products SET title = 'Salt Mug', price = 110 WHERE id = 'p1'`)
+	exported, err := os.ReadFile(filepath.Join(s.root, "data", "products.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(exported), `"title": "Salt Cup", "category": "ceramics", "price": 120`, `"title": "Salt Mug", "category": "ceramics", "price": 110`, 1)
+	if changed == string(exported) {
+		t.Fatal("data/products.json no longer holds the Salt Cup")
+	}
+	s.write("-- data/products.json --\n" + changed)
+	sync("products")
 	api(products.Endpoint, onlyCup, "p1")
 	if report := s.update(); report.Computed.Pages != 1 || report.Pages.Changed != 1 || report.SearchIndexes != 1 {
 		t.Fatalf("a product update should only refresh its binding and reader, report %+v", report)

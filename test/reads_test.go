@@ -22,7 +22,7 @@ INSERT INTO products VALUES
 // the page depend on. A page prints its name when it is computed.
 const readSite = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/lib/text.ts --
 export const shout = (row: { title: string }) => row.title.toUpperCase()
 -- src/components/Row.svelte --
@@ -240,7 +240,7 @@ INSERT INTO products VALUES
 func TestWaysThatAreTaken(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/lib/text.ts --
 // What it reads of the row depends on the row.
 export const label = (row) => (row.price > 6 ? row.title : row.note)
@@ -338,7 +338,7 @@ console.log("first")
 func TestSelectTakesLess(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/index.svelte --
 <script>
 import { query } from "shugo"
@@ -362,7 +362,7 @@ console.log("index")
 func TestRowIsAnOrdinaryObject(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/index.svelte --
 <script>
 import { query } from "shugo"
@@ -395,7 +395,7 @@ console.log("attributes")
 // next.
 const keptSite = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/lib/kept.ts --
 import { query } from "shugo"
 let row: { title: string } | undefined
@@ -433,7 +433,7 @@ const item = jug()
 		}},
 		{"a row that a list of pages keeps for its pages", `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/lib/kept.ts --
 let first: { title: string } | undefined
 export const keep = (row: { title: string }) => (first ??= row)
@@ -486,7 +486,7 @@ import { count } from "../lib/kept"
 func TestCheckFindsWhatIsReadPastTheDatabase(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- note.txt --
 old
 -- src/lib/kept.ts --
@@ -561,7 +561,7 @@ import { title } from "../lib/kept"
 func TestParametersComeFromTheAddress(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/price/[price].svelte --
 <script module>
 import { query, page } from "shugo"
@@ -587,7 +587,7 @@ console.log("price " + page.params.price)
 func TestCheckCommand(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- note.txt --
 old
 -- src/pages/index.svelte --

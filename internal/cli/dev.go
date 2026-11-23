@@ -79,6 +79,11 @@ func (c *command) dev() error {
 	if err := watch(watcher, c.project.Root); err != nil {
 		return err
 	}
+	// The data database of a project with tables lies in _build/, which is
+	// not watched: its folder is, for an update made by another command.
+	if path := c.project.Data(); path != "" && ignored(filepath.Dir(path)) {
+		watcher.Add(filepath.Dir(path))
+	}
 	// The updates run apart from the watcher, which meanwhile notes the
 	// changes as they come.
 	asked := make(chan struct{}, 1)
@@ -101,7 +106,7 @@ func (c *command) dev() error {
 				if !open {
 					return
 				}
-				if ignored(event.Name) || c.writesTo(event.Name) {
+				if (ignored(event.Name) && !c.isData(event.Name)) || c.writesTo(event.Name) {
 					continue
 				}
 				if event.Has(fsnotify.Create) {

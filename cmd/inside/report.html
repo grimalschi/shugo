@@ -131,7 +131,10 @@
 
 <h2 id="map">Architecture and terminology</h2>
 <pre>
- project source files                  project data: data/site.db
+ shop/shop.db — the shop's own database
+        │  shugo update: the tables of data/*.table.ts give their rows,
+        ▼  Shugo writes the ones that differ
+ project source files                  project data: _build/data.db
  pages/*.svelte, components/*.svelte   tables + change journal (maintained by Shugo triggers)
         │                                         │
         ▼  shugo build: compilation (Go)         │
@@ -171,7 +174,7 @@
 {{range .Files}}
 <details {{if eq .Path "src/pages/products/[slug].svelte"}}open{{end}}><summary>{{.Path}}</summary><pre>{{.Source}}</pre></details>
 {{end}}
-<details><summary>data/seed.sql — seed data</summary><pre>{{.Seed}}</pre></details>
+<details><summary>shop/seed.sql — the shop's own database, which the tables of data/ read</summary><pre>{{.Seed}}</pre></details>
 
 <h2 id="compile">2. Compilation: Svelte compiles templates into server JS</h2>
 <p>Shugo compiles each <code>.svelte</code> file for the server using its bundled Svelte 5.59.1 compiler, the same compiler SvelteKit uses. The generated function runs the data code and renders HTML through <code>$$renderer.push</code>. Shugo adds one line: <code>component(fileNumber, render)</code>. The wrapper decides at each call whether to render the component in place or leave a hole for a shared block that is computed once.</p>
@@ -189,7 +192,7 @@
 <h3>Page shell</h3>
 <p><code>src/site.html</code> stays in HTML. The compiler splits it at <code>%shugo.head%</code> and <code>%shugo.body%</code> into three pieces and puts them in the site skeleton's <code>shell</code>. These pieces wrap every page.</p>
 <h3>Files without templates</h3>
-{{range .Files}}{{if and (lt .Number 0) (ne .Path "shugo.json") (ne .Path "src/site.html")}}<p><b>{{.Path}}</b> — regular TypeScript; bundled as:</p><pre>{{.Module}}</pre>{{end}}{{end}}
+{{range .Files}}{{if and (lt .Number 0) (ne .Path "shugo.json") (ne .Path "src/site.html")}}{{if .Module}}<p><b>{{.Path}}</b> — regular TypeScript; bundled as:</p><pre>{{.Module}}</pre>{{else}}<p><b>{{.Path}}</b> — not a part of the pages: a table of <code>data/</code>, a file whose name ends with <code>.table.ts</code>, or code the tables share. <code>shugo update</code> bundles the tables apart and runs them in a process of their own.</p>{{end}}{{end}}{{end}}
 <h3>Routes</h3>
 <table><tr><th>№</th><th>URL</th><th>Page file</th><th>Outer layouts</th></tr>
 {{range $i, $r := .Compiled.Site.Routes}}<tr id="route-{{$i}}"><td>{{$i}}</td><td class="mono">{{$r.Pattern}}</td><td>{{(index $.Compiled.Site.Files $r.File).Path}}</td><td>{{range $r.Layouts}}{{(index $.Compiled.Site.Files .).Path}} {{end}}</td></tr>{{end}}
@@ -197,7 +200,7 @@
 <details><summary>Full _build/site.json — project skeleton</summary><pre>{{.Compiled.Raw}}</pre></details>
 
 <h2 id="data">3. Project data and journal</h2>
-<p>The project database is <code>data/site.db</code>. Pages read it through <code>query</code> from the <code>shugo</code>. The right column shows each row's readers after the first build. Updates use those reads to identify what a changed row affects.</p>
+<p>The project database is <code>_build/data.db</code>, and only Shugo writes it. Every <code>*.table.ts</code> file of <code>data/</code> is a table: its <code>all()</code> reads the shop's own database, <code>shop/shop.db</code>, and <code>shugo update</code> writes what the tables give, keeping only the rows that differ. Pages read it through <code>query</code> from the <code>shugo</code>. The right column shows each row's readers after the first build. Updates use those reads to identify what a changed row affects.</p>
 {{$store := .Build.Look.Store}}
 {{range .Build.Look.Data.Tables}}{{$t := .}}
 <h3>{{.Name}} <span class="n">key: {{.Key}}</span></h3>
@@ -215,7 +218,7 @@
 <table><tr><th>Name</th><th>SQL</th></tr>{{range .Build.Look.Data.Indexes}}<tr><td class="mono">{{.Name}}</td><td class="mono">{{.SQL}}</td></tr>{{end}}</table>
 <h4>_shugo_meta</h4>
 <table>{{range .Build.Look.Data.Settings}}<tr><td class="mono">{{.Name}}</td><td class="mono">{{.Value}}</td></tr>{{end}}</table>
-<p class="note">Journal after the first build: {{len .Build.Look.Data.Journal}} rows. Seed data was loaded before the triggers existed. The first build computes everything.</p>
+<p class="note">Journal after the first build: {{len .Build.Look.Data.Journal}} rows. The first update wrote the rows before the triggers existed. The first build computes everything.</p>
 
 <h2 id="talk">4. First build: Go requests and JS responses</h2>
 <p>Go decides what to compute. JS runs the project code and returns records. This division supports updates because Go tracks what changed and what the store already contains. The first build uses the same process, so it runs in several rounds.</p>
@@ -336,7 +339,7 @@
 </table>
 
 <h2 id="steps">7. Data changes and updates</h2>
-<p>Each change runs SQL against the project database, as a data ingestion program would. Then the report runs <code>shugo update</code>.</p>
+<p>Each change runs SQL against the shop's database, as the shop's programs would. Then the report runs <code>shugo update</code>: the tables of <code>data/</code> give all their rows, Shugo writes the ones that differ into the project database, and its triggers journal them, as shown below; then the update computes what read them.</p>
 {{range .Steps}}{{$step := .}}
 <div class="card" id="step-{{.Number}}">
 <h3>{{.Number}}. {{.Plan.Title}}</h3>

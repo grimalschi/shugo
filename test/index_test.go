@@ -39,7 +39,7 @@ func (s *site) indexes() []string {
 // index. The tables have none of their own beside the key and the address.
 const indexSite = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/equal.svelte --
 <script>
 import { query } from "shugo"
@@ -176,7 +176,7 @@ CREATE INDEX by_three ON products (price, category, note);
 
 const orderSite = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/a.svelte --
 <script>
 import { query } from "shugo"
@@ -257,7 +257,7 @@ CREATE INDEX dear ON products (price, title);
 func TestIndexMadeByAnUpdate(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/index.svelte --
 <script>
 import { query } from "shugo"
@@ -302,7 +302,7 @@ console.log("index")
 func TestChangeWhileAnIndexIsMade(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/lib/outside.ts --
 // Whoever fills the database writes to it while the site is built.
 import { createRequire } from "node:module"

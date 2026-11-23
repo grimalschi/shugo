@@ -8,6 +8,7 @@ The document describes what folders and files are in the project on Shugo and wh
 - Project settings are the `shugo.json` file at the root.
 - Everything that framework writes is stored in the `_build` folder.
 - The site code is in the folder `src/` (the decision of the author of the project 21 November 2026 year).
+- The synchronization of the data and the site are two contours, and they are two folders: `src/` is the site, which is compiled, computed and goes to Go; `data/` beside it holds the tables of the data database, which only `shugo update` runs. A table is a file named `*.table.ts`, anywhere in `data/`; everything else there — the code the tables share, the files they read — is theirs. A project with tables keeps its data database in `_build/data.db`; the setting `data` of `shugo.json` is called `database` and is for a database that another program writes (the decision of the author of the project 23 November 2026). See [Data from sources](data-loading.md#data-from-sources-data).
 - The document around the pages — `<html>`, `<head>`, `<body>` — is written in `src/site.html` (22 decision of November 2026 year), see [Layouts](layouts.md#site-shell).
 - `sitemap.xml`, `robots.txt` and other files not in HTML write `.ts` modules among pages (22 solution November 2026 years), see [Routing](routing.md#files-not-in-html).
 - Svelte sewn in Shugo One version - compiler, server and browser parts: the project does not need to put a package `svelte`neither for pages nor for islands (decision by the author of the draft 22 November 2026 years). *Changed by the decision of the author of the project 23 November 2026 year: see the following item.*
@@ -21,19 +22,21 @@ The document describes what folders and files are in the project on Shugo and wh
 ## Implemented, pending approval
 
 ```
-shugo.json settings
-package.json dependencies from npm: shugo and what imports the code
+shugo.json       settings
+package.json     dependencies from npm: shugo and what imports the code
 tsconfig.json    { "extends": "shugo/tsconfig.json" }
-src/
-  site.html every page shell: <html>, <head>, <body>
-  pages/ pages and layouts; the location of the file specifies the address;
+src/             the site
+  site.html      every page shell: <html>, <head>, <body>
+  pages/         pages and layouts; the location of the file specifies the address;
                  modules like sitemap.xml.ts give files not in HTML
-  components/ components
-  lib/ general code on TypeScript: functions, constants
-  styles/ styles
-data/ project database, if available: data/site.db
-public/ files that are given as is: /robots.txt, /img/logo.svg
-_build/ result of the framework; git is not included
+  components/    components
+  lib/           general code on TypeScript: functions, constants
+  styles/        styles
+data/            the sync of the data: shugo update runs it
+  posts.table.ts a table of the data database: query("posts")
+  cms.ts         code the tables share, and the files they read: anything not *.table.ts
+public/          files that are given as is: /robots.txt, /img/logo.svg
+_build/          result of the framework, data.db among it; git is not included
 ```
 
 - Only the `src/pages/` folder is required. Without `src/site.html`, the framework shell is taken.
@@ -43,14 +46,13 @@ _build/ result of the framework; git is not included
 - `.svelte` files are only searched in `src/`, except for `node_modules` and hidden folders. Importing a `.svelte` file on the way out of `src/` is an assembly error with a hint of where it belongs. A `.svelte` component of an npm package is imported as its package says and compiled as it is written, with runes or without; only the components the code uses are compiled and count as sources of the build. A module of SvelteKit, `$app/…` or `$lib/…`, is a build error that says Shugo is not SvelteKit.
 - Islands can lie next to pages in `src/pages/`. The address is set by the page using the island. For ordinary components, the `_components/` folder will be suitable next to the page.
 - `@/` in import means folder `src/`: `import { price } from "@/lib/shop"`.
-- `public/`, `data/` and `shugo.json` lie at the root, like `static/` and the settings in SvelteKit.
+- `public/`, `data/` and `shugo.json` lie at the root, like `static/` and the settings in SvelteKit. `@/` in a file of `data/` means `src/` too, but the tables need nothing of the site.
 
 ### `shugo.json`
 
 ```json
 {
   "site": "https://example.com",
-  "data": "data/site.db",
   "runtime": "bun",
   "redirects": { "/old": "/new" }
 }
@@ -59,7 +61,7 @@ _build/ result of the framework; git is not included
 | Field | What does it mean? |
 | --- | --- |
 | `site` | address at which the site is published; it is built `page.url` |
-| `data` | project database read by `query`; see [Data Download](data-loading.md) |
+| `database` | the data database read by `query`, when a program other than `shugo update` writes it: `"site.db"`. A project with tables in `data/` needs none: its database is `_build/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |
 
@@ -77,6 +79,8 @@ All fields are optional. Unknown field is an error.
 | `assets/` | collected island styles and browser modules; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
+| `data.db` | the data database of a project with tables in `data/`: what the tables gave, with the journal of its changes |
+| `data/` | the tables of `data/` as `shugo update` bundles and runs them, and its lock `update.lock` beside |
 | `dist/` | site in files after `shugo export` |
 
 Packages from npm that import page code are collected in `eval.mjs` with it: when calculating `node_modules` is not readable. Each package file included in the build is a source with a hash, like a project file: after updating the package, `shugo update` collects the project again. `package.json` and packet manager lock files — `bun.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` — are also sources: they can be seen updating what is taken from `node_modules` past the build, for example Tailwind. The server part of Svelte is going to be the same — from the package `svelte`, which puts the package `shugo`.

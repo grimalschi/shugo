@@ -168,7 +168,7 @@ Compression of photos is tenths of a second, thousands of photos are minutes. Th
 
 ### Images whose address comes from data
 
-Rantime compresses only project files and does not go to the network: otherwise any page could make the server download other people's addresses. Foreign pictures download [data Adapter](data-adapter.md) along with data, to the project folder; then they are the same as their own.
+The runtime compresses only project files and does not go to the network: otherwise any page could make the server download other people's addresses. Foreign pictures are downloaded by the [data adapter](data-adapter.md), a table of `data/`, along with the data, into the project folder; then they are the same as the project's own.
 
 ### imgproxy
 

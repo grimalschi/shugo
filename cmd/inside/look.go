@@ -12,6 +12,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/grimalschi/shugo/internal/data"
+	shugoproject "github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/record"
 	"github.com/grimalschi/shugo/internal/server"
 	"github.com/grimalschi/shugo/internal/skeleton"
@@ -138,7 +139,7 @@ type readRow struct {
 func lookAt(project string) (*look, error) {
 	l := &look{HTML: map[string]string{}}
 	var err error
-	if l.Data, err = lookAtData(filepath.Join(project, "data", "site.db")); err != nil {
+	if l.Data, err = lookAtData(filepath.Join(project, filepath.FromSlash(shugoproject.Database))); err != nil {
 		return nil, fmt.Errorf("the data database: %w", err)
 	}
 	path := filepath.Join(project, "_build", "store.db")
@@ -421,7 +422,7 @@ type change struct {
 // the first line of a row in the journal tells what it was, the table what
 // it is now.
 func changes(d dataLook, after int64, project string) ([]change, error) {
-	db, err := open(filepath.Join(project, "data", "site.db"))
+	db, err := open(filepath.Join(project, filepath.FromSlash(shugoproject.Database)))
 	if err != nil {
 		return nil, err
 	}

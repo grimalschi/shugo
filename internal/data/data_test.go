@@ -59,11 +59,20 @@ func (l *lab) open() {
 	l.t.Cleanup(func() { db.Close() })
 }
 
+// changesSince reads every change since after at once.
+func changesSince(d *DB, after int64) (changes []Change, now int64, lost bool, err error) {
+	now, lost, err = d.EachChange(after, func(batch []Change) error {
+		changes = append(changes, batch...)
+		return nil
+	})
+	return changes, now, lost, err
+}
+
 // changes reads what has changed since the last reading, as lines like
 // "products p1: price 100 → 120", sorted.
 func (l *lab) changes() []string {
 	l.t.Helper()
-	changes, now, lost, err := l.db.Changes(l.at)
+	changes, now, lost, err := changesSince(l.db, l.at)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -244,11 +253,11 @@ func TestJournalIsLost(t *testing.T) {
 	l.expect() // drops the lines of the second reading
 
 	for _, after := range []int64{0, 1, l.at + 5} {
-		if _, _, lost, err := l.db.Changes(after); err != nil || !lost {
+		if _, _, lost, err := changesSince(l.db, after); err != nil || !lost {
 			t.Errorf("reading from %d of %d: lost=%v, %v", after, l.at, lost, err)
 		}
 	}
-	if _, _, lost, err := l.db.Changes(l.at); err != nil || lost {
+	if _, _, lost, err := changesSince(l.db, l.at); err != nil || lost {
 		t.Errorf("reading from where it stands: lost=%v, %v", lost, err)
 	}
 }
@@ -290,6 +299,47 @@ func TestKey(t *testing.T) {
 	for _, pair := range apart {
 		if string(Key(pair[0])) == string(Key(pair[1])) {
 			t.Errorf("%v and %v are written alike", pair[0], pair[1])
+		}
+	}
+}
+
+// A change larger than a batch is read in batches, each while the journal
+// is still being read, and it comes out whole: every row once, as of its
+// first line, and a row put back as it was is not among the changes. A
+// batch ends at Batch rows, or at BatchBytes of them.
+func TestChangesInBatches(t *testing.T) {
+	for _, limit := range []struct {
+		rows, bytes, batches int
+	}{
+		{2, 1 << 20, 3},
+		{1000, 1, 5},
+	} {
+		saved, savedBytes := Batch, BatchBytes
+		Batch, BatchBytes = limit.rows, limit.bytes
+		l := newLab(t, shop)
+		l.changes()
+		l.write(`UPDATE products SET price = price + 1`)
+		l.write(`INSERT INTO reviews (product, text) VALUES ('p1', 'a'), ('p1', 'b'), ('p2', 'c')`)
+		l.write(`UPDATE products SET price = price + 1 WHERE id = 'p1'`)
+		l.write(`UPDATE products SET title = 'Cup!' WHERE id = 'p2'`)
+		l.write(`UPDATE products SET title = 'Cup' WHERE id = 'p2'`)
+		batches := 0
+		var got []string
+		_, lost, err := l.db.EachChange(l.at, func(changes []Change) error {
+			batches++
+			for _, c := range changes {
+				got = append(got, fmt.Sprintf("%s %v", c.Table.Name, c.New[c.Table.Key]))
+			}
+			return nil
+		})
+		Batch, BatchBytes = saved, savedBytes
+		if err != nil || lost {
+			t.Fatal(err, lost)
+		}
+		sort.Strings(got)
+		want := []string{"products p1", "products p2", "reviews 1", "reviews 2", "reviews 3"}
+		if !reflect.DeepEqual(got, want) || batches != limit.batches {
+			t.Errorf("Batch %d, BatchBytes %d: %d batches: %v", limit.rows, limit.bytes, batches, got)
 		}
 	}
 }

@@ -1,7 +1,8 @@
 // Command inside walks a small project through every stage of Shugo and
 // writes what lies between the stages into one HTML page: the sources, the
 // JavaScript and the skeleton the compiler makes of them, the data database
-// with its journal, the conversation of shugo with the JavaScript side, the
+// that the tables of data/ fill from the shop's own database, with its
+// journal, the conversation of shugo with the JavaScript side, the
 // records of the store and how they lead to the data, and what every update
 // changes. It is a stand for looking inside, not a part of the framework.
 //
@@ -40,7 +41,7 @@ func main() {
 	}
 }
 
-// stepPlan is one change of the data, as data/steps.json describes it.
+// stepPlan is one change of the shop's data, as shop/steps.json describes it.
 type stepPlan struct {
 	Title string   `json:"title"`
 	Why   string   `json:"why"`
@@ -56,17 +57,17 @@ func walkThrough(project, shugo string) error {
 		return err
 	}
 	out := filepath.Join(project, "report")
-	for _, gone := range []string{"_build", "report", "data/site.db", "data/site.db-wal", "data/site.db-shm"} {
+	for _, gone := range []string{"_build", "report", "shop/shop.db", "shop/shop.db-wal", "shop/shop.db-shm"} {
 		if err := os.RemoveAll(filepath.Join(project, gone)); err != nil {
 			return err
 		}
 	}
-	seed, err := os.ReadFile(filepath.Join(project, "data", "seed.sql"))
+	seed, err := os.ReadFile(filepath.Join(project, "shop", "seed.sql"))
 	if err != nil {
 		return err
 	}
 	if err := execute(project, string(seed)); err != nil {
-		return fmt.Errorf("the data of the project: %w", err)
+		return fmt.Errorf("the data of the shop: %w", err)
 	}
 
 	r := &report{Project: project, Seed: string(seed)}
@@ -81,8 +82,9 @@ func walkThrough(project, shugo string) error {
 		return stdout.String(), nil
 	}
 
-	// The first build.
-	built, err := run("build", "build")
+	// The first build: an update, whose tables give all their rows into the
+	// data database, which does not exist yet; then the site is built.
+	built, err := run("update", "build")
 	if err != nil {
 		return err
 	}
@@ -104,20 +106,27 @@ func walkThrough(project, shugo string) error {
 	r.Story = story(r.Compiled, now, "/products/jug")
 
 	// The changes of the data, one update after each.
-	plans, err := os.ReadFile(filepath.Join(project, "data", "steps.json"))
+	plans, err := os.ReadFile(filepath.Join(project, "shop", "steps.json"))
 	if err != nil {
 		return err
 	}
 	var steps []stepPlan
 	if err := json.Unmarshal(plans, &steps); err != nil {
-		return fmt.Errorf("data/steps.json: %w", err)
+		return fmt.Errorf("shop/steps.json: %w", err)
 	}
 	for i, plan := range steps {
 		before := now
 		if err := execute(project, strings.Join(plan.SQL, ";\n")); err != nil {
 			return fmt.Errorf("%s: %w", plan.Title, err)
 		}
-		pending, err := lookAtData(filepath.Join(project, "data", "site.db"))
+		// The update syncs the tables, which writes the journal, and then
+		// computes. The lines it wrote stay in the journal until the next
+		// update, so they are read after it.
+		updated, err := run("update", fmt.Sprintf("step-%d", i+1))
+		if err != nil {
+			return err
+		}
+		pending, err := lookAtData(filepath.Join(project, filepath.FromSlash(shugoproject.Database)))
 		if err != nil {
 			return err
 		}
@@ -135,10 +144,6 @@ func walkThrough(project, shugo string) error {
 		for _, c := range found {
 			hits, misses := reach(before.Store, c)
 			s.Changes = append(s.Changes, changeView{change: c, Hits: hits, Misses: misses})
-		}
-		updated, err := run("update", fmt.Sprintf("step-%d", i+1))
-		if err != nil {
-			return err
 		}
 		if now, err = lookAt(project); err != nil {
 			return err
@@ -176,10 +181,13 @@ func walkThrough(project, shugo string) error {
 	return nil
 }
 
-// execute runs statements against the data database of the project, the
-// way any program that brings data would.
+// execute runs statements against the shop's own database, the way the
+// shop's programs would.
 func execute(project, statements string) error {
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(project, "data", "site.db"))
+	if err := os.MkdirAll(filepath.Join(project, "shop"), 0o755); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(project, "shop", "shop.db"))
 	if err != nil {
 		return err
 	}
@@ -222,7 +230,7 @@ func sources(project string, c *compiled) ([]sourceFile, error) {
 		rel, _ := filepath.Rel(project, path)
 		rel = filepath.ToSlash(rel)
 		if entry.IsDir() {
-			if rel == "_build" || rel == "report" || rel == "data" || strings.HasPrefix(entry.Name(), ".") && rel != "." {
+			if rel == "_build" || rel == "report" || rel == "shop" || strings.HasPrefix(entry.Name(), ".") && rel != "." {
 				return filepath.SkipDir
 			}
 			return nil

@@ -1,0 +1,7 @@
+[
+  { "id": "p1", "title": "Salt Cup", "category": "ceramics", "price": 120, "available": true, "internal_code": "private-product-one" },
+  { "id": "p2", "title": "Flax Cup", "category": "ceramics", "price": 260, "available": false, "internal_code": "private-product-two" },
+  { "id": "p3", "title": "Moss Teapot", "category": "ceramics", "price": 360, "available": true, "internal_code": "private-product-three" },
+  { "id": "p4", "title": "Shore Tray", "category": "wood", "price": 90, "available": true, "internal_code": "private-product-four" },
+  { "id": "p5", "title": "Forest Cup", "category": "wood", "price": 170, "available": true, "internal_code": "private-product-five" }
+]

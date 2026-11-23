@@ -70,7 +70,7 @@ The variant branches describe their implementation, authoring rules, decisions, 
 
 - Shugo installs triggers on every database table. Inserts, updates, and deletes create journal entries with the previous values when available.
 - Each `query` stores a read on the owning page or shared block. It identifies the table, the columns and values used to select rows, and the columns returned.
-- An update reads the journal, finds the readers affected by changed rows, and evaluates only those readers. Shugo skips starting JavaScript when no readers are affected.
+- An update reads the journal a batch at a time, finds the readers affected by changed rows, and evaluates only those readers. Shugo skips starting JavaScript when no readers are affected.
 - A route's `getStaticPaths` is also a reader. Shugo enumerates its addresses again only when its inputs change.
 
 ### What gets evaluated

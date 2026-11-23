@@ -1,4 +1,4 @@
--- The data of a small shop: three products in two categories.
+-- The data of a small shop, in its own database: three products in two categories.
 CREATE TABLE shop (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL);
 CREATE TABLE categories (id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL);
 CREATE TABLE products (

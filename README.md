@@ -4,7 +4,7 @@ Shugo is a framework for static sites with interactive islands. Pages, layouts, 
 
 A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the document shell once in `src/site.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
 
-Site data lives in a project SQLite database. Pages read it through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
+Site data lives in a project SQLite database. The folder `data/`, beside `src/`, syncs it: every file there named `*.table.ts` is a table that reads a source, such as a CMS, an API, or files, and `shugo update` writes the rows that differ into `_build/data.db`. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
 
 The [specification](spec/README.md) covers project authoring, accepted decisions, and open questions. The [architecture docs](docs/README.md) describe the internals, and [proposals](docs/proposals/README.md) track potential changes.
 
@@ -14,7 +14,11 @@ The [specification](spec/README.md) covers project authoring, accepted decisions
 Source files ── Compilation (Svelte + Go) ─┬─ eval.mjs: compiled pages and components
                                          └─ site.json: routes, document shell, island programs
 
-Project database ──► Evaluation (Bun or Node): eval.mjs reads rows through query
+Sources ── data/ (Bun or Node) ─────► rows that differ
+                                         │
+Project database ◄───────────────────────┘ _build/data.db
+       │
+       └──► Evaluation (Bun or Node): eval.mjs reads rows through query
   (triggers log              │  page and shared-block HTML, plus dependency reads
    changes)                  ▼
                           Store (SQLite) ──► Server (Go): HTML for each request
@@ -23,7 +27,7 @@ Project database ──► Evaluation (Bun or Node): eval.mjs reads rows through
 
 1. **Compilation.** The Svelte compiler compiles templates for Bun or Node. The `shugo` package pins the Svelte version. Shugo wraps each component to decide whether to render it inline or as a shared block. It compiles islands for both browser and server. Shugo turns the server build of a request-bound island into an SSR program that Go can execute.
 2. **Evaluation.** Page database queries return synchronously. Shugo tracks which columns the page, its template, and its components or functions read from each result row. A component with simple props that depends on neither the page nor its placement is rendered once per prop combination and stored in a separate record. Layouts are stored separately too. Page records contain placeholders where those blocks belong. JavaScript splits the HTML at these boundaries and strips hydration markers. Go compares the results with the store and writes the changes.
-3. **Updates.** Database triggers log changed rows. `shugo update` reads the log, looks up which pages and shared blocks read the changed columns of those rows, and reevaluates them.
+3. **Updates.** `shugo update` first calls the tables of `data/`: all their rows, or with `-since last` the rows changed since the last update. It writes the rows that differ in one transaction; rows a table yields one at a time are written as they come, so a gigabyte syncs on Bun in under 90 MB a process. Database triggers log changed rows. `shugo update` reads the log, looks up which pages and shared blocks read the changed columns of those rows, and reevaluates them. See [Data adapter](docs/data-adapter.md).
 4. **Serving.** Go reads a page and its shared blocks from the same store snapshot and assembles their HTML. For an island bound to search with `request:`, Go reads the search index from that snapshot and feeds the results for the request URL into the precompiled SSR program.
 5. **Export.** `shugo export` writes the site to disk. Subsequent exports write pages whose HTML changed and remove files for deleted pages.
 
@@ -55,14 +59,14 @@ Once the npm packages are published, a site project can run `bun add shugo` and 
 | [spec/authoring.md](spec/authoring.md) | Quick reference for building a Shugo site |
 | [docs/](docs/README.md) | Architecture documentation and [proposals](docs/proposals/README.md) |
 | [examples/basic](examples/basic) | A small site without a database, with a document shell, a layout, components, snippets, dynamic pages, and modules for `sitemap.xml` and `robots.txt` |
-| [examples/catalog](examples/catalog/README.md) | A database-backed shop and benchmark for incremental updates |
+| [examples/catalog](examples/catalog/README.md) | A shop whose data comes from its own database through `data/`, and a benchmark for incremental updates |
 | [examples/inside](examples/inside/README.md) | A small shop that demonstrates the intermediate formats and how they fit together |
-| [examples/search](examples/search/README.md) | Svelte islands with URL-based filters for searches on two tables, plus two non-search islands on the same page |
+| [examples/search](examples/search/README.md) | Svelte islands with URL-based filters for searches on two tables read from JSON files, plus two non-search islands on the same page |
 | [examples/tailwind](examples/tailwind) | Styling with Tailwind |
 | `cmd/shugo` | The `shugo` CLI |
 | [npm/](npm/README.md) | The npm package, TypeScript types and configuration, and per-platform binary packaging |
 | `cmd/inside` | The program that generates the internals report |
-| `internal/` | Framework packages, including `svelte`, `compile`, `jsrt`, `data`, `evaluate`, `store`, `record`, `render`, and `server` |
+| `internal/` | Framework packages, including `svelte`, `compile`, `jsrt`, `adapter`, `data`, `evaluate`, `store`, `record`, `render`, and `server` |
 | `test/` | End-to-end tests and the Svelte fixtures and expected HTML in `test/svelte` |
 
 ## Tests and benchmarks
@@ -72,7 +76,7 @@ bun install                                     # install Svelte, svelte-check, 
 go test ./...                                   # run all tests with Bun for page evaluation
 SHUGO_RUNTIME=node go test ./test/              # run the integration tests with Node
 go test ./test/ -run xxx -bench .               # benchmark page assembly and serving
-node examples/catalog/stand.mjs --size 10000    # run 21 data changes, updating and exporting after each
+node examples/catalog/stand.mjs --size 10000    # run 21 changes of the shop, syncing, updating, and exporting after each
 ```
 
 ## Benchmark results
@@ -92,3 +96,5 @@ The catalog benchmark ran with Bun on eight cores on November 22, 2026. The shop
 | Serve HTTP requests with eight in-process clients | About 16,000 requests per second |
 
 After 21 data changes, the incrementally updated export matched a clean build byte for byte. The [catalog benchmark](examples/catalog/README.md) has the full results.
+
+Since November 23, 2026, the benchmark takes its data from the shop's own database through `data/`. The first update synced 950,692 rows in 5.6 s. After a price change, `shugo update -since last` synced in 100 ms and computed in 30 ms, 140 ms for the whole command. The same 21 changes computed the same pages, and the export again matched a clean build file for file.

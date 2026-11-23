@@ -13,7 +13,7 @@ import (
 // code for the others to import.
 const fileModules = `
 -- shugo.json --
-{"data": "data/shop.db", "site": "https://shop.example"}
+{"database": "data/shop.db", "site": "https://shop.example"}
 -- src/pages/products/[slug].svelte --
 <script module>
 import { query } from "shugo"

@@ -202,7 +202,7 @@ func run(p *project.Project, compiled *compile.Result, st *store.Store, options 
 		}
 	}()
 	if compiled.Site.Search && p.Data() == "" {
-		return nil, errors.New(`search() reads a table of the data database, and this project names none. Name it in shugo.json: { "data": "data/site.db" }`)
+		return nil, errors.New(`search() reads a table of the data database, and this project has none: give it tables in data/, or name a database that a program writes in shugo.json: { "database": "site.db" }`)
 	}
 	if !compiled.Site.Search && kept != compiled.ID {
 		if err := clearSearch(u); err != nil {
@@ -338,13 +338,34 @@ func tracked(w *worker, k *keeper, path string, whole bool, took func(string)) e
 	fmt.Sscanf(state, "%s %d", &journal, &at)
 	k.report.Data = &DataReport{}
 
-	var changes []data.Change
+	// The changes are read a batch at a time, and of them only what the
+	// update needs is kept: who read the rows, and which columns of every
+	// table changed, for the searches. A change of any size takes the
+	// memory of one batch.
+	rows := 0
+	readers := map[string]struct{}{}
+	changed := map[*data.Table][]bool{}
 	now := at
 	if whole = whole || journal != source.ID; !whole {
 		// Where the journal stands is read before the data is: a row that
 		// changes while the pages are computed is computed again next time.
 		var lost bool
-		if changes, now, lost, err = source.Changes(at); err != nil {
+		now, lost, err = source.EachChange(at, func(changes []data.Change) error {
+			rows += len(changes)
+			for i := range changes {
+				c := &changes[i]
+				columns := changed[c.Table]
+				if columns == nil {
+					columns = make([]bool, len(c.Table.Columns))
+					changed[c.Table] = columns
+				}
+				for at := range columns {
+					columns[at] = columns[at] || c.Differs(at)
+				}
+			}
+			return k.shapes.reached(changes, readers)
+		})
+		if err != nil {
 			return err
 		}
 		whole = lost
@@ -356,7 +377,7 @@ func tracked(w *worker, k *keeper, path string, whole bool, took func(string)) e
 	}
 	if k.site.Search {
 		took("data")
-		w.search, err = prepareSearch(w.project, k.update, source, changes, whole)
+		w.search, err = prepareSearch(w.project, k.update, source, changed, whole)
 		if err != nil {
 			return err
 		}
@@ -367,12 +388,7 @@ func tracked(w *worker, k *keeper, path string, whole bool, took func(string)) e
 		took("data")
 		err = everything(w, k, took)
 	} else {
-		k.report.Data.Rows = len(changes)
-		var readers map[string]struct{}
-		readers, err = k.shapes.reached(changes)
-		if err != nil {
-			return err
-		}
+		k.report.Data.Rows = rows
 		if w.search != nil {
 			for _, id := range w.search.changed {
 				if err := k.update.Readers(store.SearchResultShape, []byte(id), func(reader string) {

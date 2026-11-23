@@ -12,7 +12,7 @@ import (
 // stand on, so each of them is computed and kept once for the whole site.
 const shop = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/components/Header.svelte --
 <script>
 import { query } from "shugo"
