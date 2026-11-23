@@ -279,16 +279,21 @@ func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, erro
 		c.removed, _ = result.RowsAffected()
 	}
 
-	var sets, differs []string
+	// The rows that differ are found from the staging table, a few rows
+	// when the table gave its changes, and looked up in the data database by
+	// their key: an UPDATE … FROM would let SQLite walk the whole table.
+	var columns, values, differs []string
 	for _, col := range present {
 		if col.name == "id" {
 			continue
 		}
-		sets = append(sets, quote(col.name)+" = "+value(col.name))
+		columns = append(columns, quote(col.name))
+		values = append(values, value(col.name))
 		differs = append(differs, "o."+quote(col.name)+" IS NOT "+value(col.name))
 	}
-	if len(sets) > 0 {
-		result, err := tx.Exec("UPDATE " + target + " AS o SET " + strings.Join(sets, ", ") + " FROM " + source + ` AS n WHERE o."id" = n."id" AND (` + strings.Join(differs, " OR ") + ")")
+	if len(columns) > 0 {
+		result, err := tx.Exec("UPDATE " + target + " SET (" + strings.Join(columns, ", ") + ") = (SELECT " + strings.Join(values, ", ") + " FROM " + source + ` AS n WHERE n."id" = ` + target + `."id")` +
+			` WHERE "id" IN (SELECT n."id" FROM ` + source + " AS n CROSS JOIN " + target + ` AS o ON o."id" = n."id" WHERE ` + strings.Join(differs, " OR ") + ")")
 		if err != nil {
 			return c, err
 		}

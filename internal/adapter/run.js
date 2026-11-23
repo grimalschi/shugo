@@ -77,7 +77,11 @@ function moment(table, id, field, value) {
 
 rmSync(plan.staging, { force: true });
 const staging = await open(plan.staging);
+// The staging database lives for one update: it needs no journal of its
+// own, and a crash leaves nothing to keep.
 staging.exec(`
+  PRAGMA journal_mode = OFF;
+  PRAGMA synchronous = OFF;
   CREATE TABLE _shugo_tables (name TEXT, mode TEXT, incremental INTEGER, mark TEXT);
   CREATE TABLE _shugo_drop (name TEXT, id);
 `);
