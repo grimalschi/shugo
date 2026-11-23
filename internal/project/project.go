@@ -20,7 +20,11 @@ const (
 	Pages    = "src/pages"     // the pages and their layouts
 	Shell    = "src/site.html" // the document every page stands in
 	Public   = "public"        // files that go to the site as they are
+	Tables   = "data"          // the tables of the data database, a file for each, beside the site
 	Output   = "_build"        // everything the framework writes
+	// Database is where the data database of a project with tables lies,
+	// unless shugo.json names another: Shugo's own, as the store is.
+	Database = "_build/data.db"
 )
 
 // What the files of a project end with.
@@ -80,8 +84,12 @@ type Config struct {
 	Runtime string `json:"runtime"`
 	// Redirects sends one path to another: {"/old": "/new"}.
 	Redirects map[string]string `json:"redirects"`
-	// Data is the SQLite database the pages read through query from shugo:
-	// "data/site.db". An update computes only what a change in it reaches.
+	// Database is the SQLite database the pages read through query from
+	// shugo, when a program other than shugo update writes it: "site.db". A
+	// project with tables in data/ needs none: Shugo keeps it in _build/.
+	// An update computes only what a change in it reaches.
+	Database string `json:"database"`
+	// Data is what Database was called before 23 November 2026.
 	Data string `json:"data"`
 }
 
@@ -112,6 +120,9 @@ func Open(dir string) (*Project, error) {
 	if err := decoder.Decode(&p.Config); err != nil {
 		return nil, fmt.Errorf("%s: %w", Settings, err)
 	}
+	if p.Config.Data != "" {
+		return nil, fmt.Errorf("%s: \"data\" is called \"database\" now: { \"database\": %q }. A project whose tables lie in %s/ needs neither: Shugo keeps their database in %s", Settings, p.Config.Data, Tables, Database)
+	}
 	return p, nil
 }
 
@@ -120,13 +131,41 @@ func (p *Project) Path(parts ...string) string {
 	return filepath.Join(append([]string{p.Root}, parts...)...)
 }
 
-// Data returns the path of the data database of the project, or nothing
-// if it has none.
+// Data returns the path of the data database of the project: the one
+// shugo.json names, or Shugo's own for a project with tables in data/, or
+// nothing if it has none.
 func (p *Project) Data() string {
-	if p.Config.Data == "" {
-		return ""
+	if p.Config.Database != "" {
+		return p.Path(filepath.FromSlash(p.Config.Database))
 	}
-	return p.Path(filepath.FromSlash(p.Config.Data))
+	if p.HasTables() {
+		return p.Path(filepath.FromSlash(Database))
+	}
+	return ""
+}
+
+// HasTables tells whether data/ holds a table: a .ts or .js file whose
+// name starts with neither _ nor a dot.
+func (p *Project) HasTables() bool {
+	entries, err := os.ReadDir(p.Path(Tables))
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if IsTable(entry.Name()) && !entry.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+// IsTable tells whether a file of data/ is a table, by its name: code that
+// the tables share starts with _, and declarations of types are no tables.
+func IsTable(name string) bool {
+	if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".d.ts") {
+		return false
+	}
+	return strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".js")
 }
 
 // Templates returns the sorted regular .svelte files in src/. Islands enter

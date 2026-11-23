@@ -58,7 +58,7 @@ func (r searchResponse) ids() []string {
 func TestSearchIslands(t *testing.T) {
 	demo := filepath.Join("..", "examples", "search")
 	s := openSite(t, t.TempDir())
-	for _, folder := range []string{"src", "source"} {
+	for _, folder := range []string{"src", "data", "source"} {
 		if err := os.CopyFS(filepath.Join(s.root, folder), os.DirFS(filepath.Join(demo, folder))); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestSearchIslands(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.root, "shugo.json"), settings, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The tables of src/data/ read their files in source/.
+	// The tables of data/ read their files in source/.
 	sync := func(tables ...string) {
 		t.Helper()
 		if _, err := adapter.Sync(s.project(), adapter.Options{Tables: tables}); err != nil {

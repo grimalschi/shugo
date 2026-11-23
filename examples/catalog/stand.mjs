@@ -1,6 +1,6 @@
 // A stand for point updates. It makes the database of a shop of the given
 // size, shop/shop.db, which stands for the shop's own system; the site takes
-// its data from it through the tables of src/data/. The stand builds the
+// its data from it through the tables of data/. The stand builds the
 // site with `shugo update` and exports it, then changes the shop's data in
 // twenty-one ways, one after another, the way the shop's programs would:
 // with SQL against the shop's database, which keeps updated_at and
@@ -50,8 +50,6 @@ const run = (command, folder = here, ...more) => {
 
 const database = join(here, "shop/shop.db");
 await write(database, generate(size));
-// The data database of the site is Shugo's: the first update makes it.
-rmSync(join(here, "data"), { recursive: true, force: true });
 // sql changes the data of the shop. The connection is opened for the change
 // alone, as a program of the shop would do.
 const sql = async (...statements) => {
@@ -121,8 +119,9 @@ function digest(folder) {
   return out;
 }
 
+// _build/ holds the data database of the site too, Shugo's own: the first
+// update makes it anew, every table giving all its rows, and builds the site.
 rmSync(join(here, "_build"), { recursive: true, force: true });
-// The first update: every table gives all its rows, and the site is built.
 const first = run("update");
 console.log(`${size} products: ${first.pages.total} pages, ${first.shared.total} shared blocks, ${first.blocks} blocks`);
 console.log(`first sync ${Math.round(first.sync.time)} ms: ${first.sync.tables.map((t) => `${t.name} ${t.rows}`).join(", ")}`);
@@ -169,9 +168,9 @@ for (const change of changes) {
 console.table(rows);
 
 // The same shop built from scratch must give the same site: the copy has
-// the shop's database and the project, but no data database of its own.
+// the shop's database and the project, but no _build/ of its own.
 const scratch = mkdtempSync(join(tmpdir(), "shugo-stand-"));
-const left = [join(here, "_build"), join(here, "node_modules"), join(here, "data")];
+const left = [join(here, "_build"), join(here, "node_modules")];
 cpSync(here, scratch, { recursive: true, filter: (path) => !left.includes(path) });
 run("update", scratch);
 run("export", scratch);

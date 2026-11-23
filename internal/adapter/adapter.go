@@ -1,9 +1,10 @@
 // Package adapter brings the data of a project's sources into its data
-// database. Every file of src/data/ is a table named after the file: its
-// all() gives all the rows of the table, and its since(moment), when it has
-// one, the rows changed after the moment. The files run in Bun or Node, as
-// the code of the pages does, but in a process of their own, where they may
-// wait for the network. They never open the database: Go writes what they
+// database. Every file of data/, the folder beside src/, is a table named
+// after the file: its all() gives all the rows of the table, and its
+// since(moment), when it has one, the rows changed after the moment. A file
+// or folder whose name starts with _ holds code the tables share. The files
+// run in Bun or Node, as the code of the pages does, but in a process of
+// their own, where they may wait for the network. They never open the database: Go writes what they
 // return, in one transaction, and the journal of the database tells the
 // update that follows what has changed.
 package adapter
@@ -30,9 +31,9 @@ import (
 )
 
 // Folder holds the tables of a project, a file for each.
-const Folder = "src/data"
+const Folder = project.Tables
 
-// output is where an update keeps what it bundles of src/data/.
+// output is where an update keeps what it bundles of data/.
 var output = filepath.Join(project.Output, "data")
 
 //go:embed run.js
@@ -45,16 +46,18 @@ var runner string
 // that committed late, from being missed.
 const margin = time.Minute
 
-// Table is a file of src/data/.
+// Table is a file of data/.
 type Table struct {
 	Name string // the name of the table: the name of the file without its extension
-	File string // the name of the file in src/data/
+	File string // the name of the file in data/
 }
 
 var tableName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
-// Tables lists the tables of a project: the .ts and .js files of src/data/,
-// sorted by name. A project without the folder has none.
+// Tables lists the tables of a project: the .ts and .js files of data/,
+// sorted by name. A file or folder whose name starts with _ is code the
+// tables share; another folder is a mistake, since a table is a file. A
+// project without the folder has none.
 func Tables(p *project.Project) ([]Table, error) {
 	entries, err := os.ReadDir(p.Path(filepath.FromSlash(Folder)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -66,16 +69,19 @@ func Tables(p *project.Project) ([]Table, error) {
 	seen := map[string]string{}
 	for _, entry := range entries {
 		file := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(file, ".") || strings.HasSuffix(file, ".d.ts") {
+		if entry.IsDir() {
+			if !strings.HasPrefix(file, "_") && !strings.HasPrefix(file, ".") {
+				return nil, fmt.Errorf("%s/%s/: a table is a file of %s/, not a folder; code the tables share goes into a file or a folder whose name starts with _", Folder, file, Folder)
+			}
+			continue
+		}
+		if !project.IsTable(file) {
 			continue
 		}
 		extension := filepath.Ext(file)
-		if extension != ".ts" && extension != ".js" {
-			continue
-		}
 		name := strings.TrimSuffix(file, extension)
 		if !tableName.MatchString(name) || strings.HasPrefix(name, "_shugo") {
-			return nil, fmt.Errorf("%s/%s: a table is named by its file, and %q cannot name one: use letters, digits and _, starting with a letter", Folder, file, name)
+			return nil, fmt.Errorf("%s/%s: a table is named by its file, and %q cannot name one: use letters, digits and _, starting with a letter; code the tables share goes into a file whose name starts with _", Folder, file, name)
 		}
 		if other, twice := seen[name]; twice {
 			return nil, fmt.Errorf("%s/%s and %s/%s are both the table %s: keep one", Folder, other, Folder, file, name)
@@ -139,9 +145,9 @@ func ParseSince(text string) (string, error) {
 	return "", fmt.Errorf("-since %s: say last, a moment such as 2026-11-23T12:00:00Z, or seconds of Unix time", text)
 }
 
-// Sync calls the tables of src/data/ and writes what they return into the
+// Sync calls the tables of data/ and writes what they return into the
 // data database of the project. It returns nothing for a project without
-// src/data/.
+// data/.
 func Sync(p *project.Project, options Options) (*Report, error) {
 	started := time.Now()
 	tables, err := Tables(p)
@@ -155,9 +161,6 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 		return nil, nil
 	}
 	database := p.Data()
-	if database == "" {
-		return nil, fmt.Errorf("the tables of %s/ need a data database to be written to: name it in %s, \"data\": \"data/site.db\"", Folder, project.Settings)
-	}
 	chosen := tables
 	if len(options.Tables) > 0 {
 		chosen = nil
@@ -237,7 +240,7 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 	return report, nil
 }
 
-// bundle builds every chosen file of src/data/, with what it imports from
+// bundle builds every chosen file of data/, with what it imports from
 // the project, into a module of its own. Packages of npm stay imports: the
 // runtime finds them in node_modules, as it would for the file itself.
 func bundle(p *project.Project, tables []Table, dir string) (map[string]string, error) {

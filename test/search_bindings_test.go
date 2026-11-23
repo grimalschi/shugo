@@ -11,7 +11,7 @@ import (
 func TestSearchBindingsShareIndexAndTrackTheirReaders(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/cups.svelte --
 <script>
   import { search } from "shugo"
@@ -88,7 +88,7 @@ INSERT INTO products (name, category) VALUES ('Cup', 'cups'), ('Plate', 'plates'
 func TestSearchDuringModuleInitialization(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/lib/articles.js --
 import { search } from "shugo";
 export const articles = search("articles", { fields: ["title"] });
@@ -116,7 +116,7 @@ INSERT INTO articles(title) VALUES ('An article');`)
 func TestSearchBindingRemovedWhenThePageStopsSearching(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/[slug].svelte --
 <script module>
   import { query } from "shugo"

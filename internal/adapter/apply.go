@@ -15,7 +15,7 @@ import (
 )
 
 // marks is the table of the data database where the adapter keeps a line
-// for every table of src/data/ it has written: the table's name, and the
+// for every table of data/ it has written: the table's name, and the
 // latest updated_at or deleted_at the table has given, if it gives changes.
 // Shugo does not keep a journal of its own tables.
 const marks = "_shugo_adapter"

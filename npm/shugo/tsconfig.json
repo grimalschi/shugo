@@ -19,6 +19,6 @@
 		}
 	},
 	"files": ["./ambient.d.ts"],
-	"include": ["${configDir}/src/**/*.ts", "${configDir}/src/**/*.js", "${configDir}/src/**/*.svelte"],
+	"include": ["${configDir}/src/**/*.ts", "${configDir}/src/**/*.js", "${configDir}/src/**/*.svelte", "${configDir}/data/**/*.ts", "${configDir}/data/**/*.js"],
 	"exclude": ["${configDir}/_build", "${configDir}/node_modules"]
 }

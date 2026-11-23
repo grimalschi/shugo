@@ -19,8 +19,6 @@ import (
 // with the moment it changed, and the items deleted since, which the source
 // tells of as rows with deleted_at.
 const adapterProject = `
--- shugo.json --
-{ "data": "data/site.db" }
 -- source/items.json --
 {
   "items": [
@@ -30,14 +28,14 @@ const adapterProject = `
   ],
   "deleted": []
 }
--- src/lib/source.ts --
+-- data/_source.ts --
 import { readFileSync } from "node:fs"
 
 export function source(): { items: any[]; deleted: { id: string; at: string }[] } {
   return JSON.parse(readFileSync("source/items.json", "utf8"))
 }
--- src/data/items.ts --
-import { source } from "@/lib/source"
+-- data/items.ts --
+import { source } from "./_source"
 
 export async function all() {
   return source().items
@@ -51,7 +49,7 @@ export async function since(moment: Date) {
     ...deleted.filter((one) => after(one.at)).map((one) => ({ id: one.id, deleted_at: one.at })),
   ]
 }
--- src/data/settings.ts --
+-- data/settings.ts --
 export function all() {
   return [{ id: 1, name: "Corner shop", open: true }]
 }
@@ -90,7 +88,7 @@ func writeSource(s *site, items []map[string]any, deleted []map[string]any) {
 }
 
 // syncReport reads the report of an update with -json, with what the tables
-// of src/data/ gave.
+// of data/ gave.
 func syncReport(t *testing.T, out string) (*evaluate.Report, *adapter.Report) {
 	t.Helper()
 	var report struct {
@@ -205,14 +203,15 @@ func TestAdapter(t *testing.T) {
 	}
 
 	// A file gone takes its table with it, at an update of every table.
-	if err := os.Remove(filepath.Join(s.root, "src", "data", "settings.ts")); err != nil {
+	if err := os.Remove(filepath.Join(s.root, "data", "settings.ts")); err != nil {
 		t.Fatal(err)
 	}
 	s.write("-- src/pages/index.svelte --\n<h1>Shop</h1>")
 	if _, errs, status := shugo(t, "update", s.root); status != 0 || !strings.Contains(errs, "settings: its file is gone, and so is the table") {
 		t.Errorf("a file gone: %d %s", status, errs)
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "data", "site.db"))
+	// Shugo keeps the data database of a project with tables in _build/.
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "data.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,18 +232,28 @@ func TestAdapterMistakes(t *testing.T) {
 			t.Errorf("shugo update %v: %d\n%s\n%s", arguments, status, out, errs)
 		}
 	}
-	mistake("-table nope: there is no src/data/nope.ts; the tables are items, settings", "-table", "nope")
+	mistake("-table nope: there is no data/nope.ts; the tables are items, settings", "-table", "nope")
 	mistake("-since yesterday: say last", "-since", "yesterday")
 
-	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
-	mistake("src/data/settings.ts exports sinse: a table exports all() and since(moment) only")
-	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function since() { return [] }")
-	mistake("src/data/settings.ts has since(), so every row it gives has updated_at; the row 1 has none")
-	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1, open: true }, { id: 2, open: \"yes\" }] }")
-	mistake("src/data/settings.ts: open is a boolean in one row and a string in the row 2")
-	s.write("-- src/data/settings.ts --\nexport function all() { return [{ name: \"no id\" }] }")
-	mistake("src/data/settings.ts: a row has no id")
-	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1, name: \"Shop\" }] }")
+	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
+	mistake("data/settings.ts exports sinse: a table exports all() and since(moment) only")
+	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function since() { return [] }")
+	mistake("data/settings.ts has since(), so every row it gives has updated_at; the row 1 has none")
+	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1, open: true }, { id: 2, open: \"yes\" }] }")
+	mistake("data/settings.ts: open is a boolean in one row and a string in the row 2")
+	s.write("-- data/settings.ts --\nexport function all() { return [{ name: \"no id\" }] }")
+	mistake("data/settings.ts: a row has no id")
+	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1, name: \"Shop\" }] }")
+
+	// A table is a file of data/; a folder there holds shared code only when
+	// its name starts with _, as a file of shared code does.
+	s.write("-- data/nested/more.ts --\nexport function all() { return [] }")
+	mistake("data/nested/: a table is a file of data/, not a folder")
+	if err := os.RemoveAll(filepath.Join(s.root, "data", "nested")); err != nil {
+		t.Fatal(err)
+	}
+	s.write("-- data/_shared/helper.ts --\nexport const one = 1")
+	mistake("-table _source: there is no data/_source.ts; the tables are items, settings", "-table", "_source")
 
 	// A source that answers with almost nothing does not empty a table.
 	var many []map[string]any
@@ -256,16 +265,23 @@ func TestAdapterMistakes(t *testing.T) {
 		t.Fatalf("update: %s %s", out, errs)
 	}
 	writeSource(s, many[:2], nil)
-	mistake("all() of src/data/items.ts would remove 28 of its 30 rows")
+	mistake("all() of data/items.ts would remove 28 of its 30 rows")
 	if out, errs, status := shugo(t, "update", "-allow-removal", s.root); status != 0 {
 		t.Errorf("-allow-removal: %s %s", out, errs)
 	}
 
-	// Without src/data/, -since and -table have nothing to choose.
+	// The setting that named the database is called database now.
+	old := newSite(t, "-- shugo.json --\n{ \"data\": \"data/site.db\" }\n-- src/pages/index.svelte --\n<p>hi</p>")
+	old.store.Close()
+	if _, errs, status := shugo(t, "update", old.root); status == 0 || !strings.Contains(errs, `"data" is called "database" now`) {
+		t.Errorf("the old setting: %d %s", status, errs)
+	}
+
+	// Without data/, -since and -table have nothing to choose.
 	plain := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
 	plain.store.Close()
 	if _, errs, status := shugo(t, "update", "-since", "last", plain.root); status == 0 || !strings.Contains(errs, "the project has none") {
-		t.Errorf("-since without src/data/: %d %s", status, errs)
+		t.Errorf("-since without data/: %d %s", status, errs)
 	}
 }
 

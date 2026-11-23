@@ -1,7 +1,7 @@
 // Command inside walks a small project through every stage of Shugo and
 // writes what lies between the stages into one HTML page: the sources, the
 // JavaScript and the skeleton the compiler makes of them, the data database
-// that the tables of src/data/ fill from the shop's own database, with its
+// that the tables of data/ fill from the shop's own database, with its
 // journal, the conversation of shugo with the JavaScript side, the
 // records of the store and how they lead to the data, and what every update
 // changes. It is a stand for looking inside, not a part of the framework.
@@ -57,7 +57,7 @@ func walkThrough(project, shugo string) error {
 		return err
 	}
 	out := filepath.Join(project, "report")
-	for _, gone := range []string{"_build", "report", "data", "shop/shop.db", "shop/shop.db-wal", "shop/shop.db-shm"} {
+	for _, gone := range []string{"_build", "report", "shop/shop.db", "shop/shop.db-wal", "shop/shop.db-shm"} {
 		if err := os.RemoveAll(filepath.Join(project, gone)); err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func walkThrough(project, shugo string) error {
 		if err != nil {
 			return err
 		}
-		pending, err := lookAtData(filepath.Join(project, "data", "site.db"))
+		pending, err := lookAtData(filepath.Join(project, filepath.FromSlash(shugoproject.Database)))
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ func sources(project string, c *compiled) ([]sourceFile, error) {
 		rel, _ := filepath.Rel(project, path)
 		rel = filepath.ToSlash(rel)
 		if entry.IsDir() {
-			if rel == "_build" || rel == "report" || rel == "data" || strings.HasPrefix(entry.Name(), ".") && rel != "." {
+			if rel == "_build" || rel == "report" || rel == "shop" || strings.HasPrefix(entry.Name(), ".") && rel != "." {
 				return filepath.SkipDir
 			}
 			return nil

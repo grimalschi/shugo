@@ -29,7 +29,7 @@ const usage = `shugo builds a static site and shows it.
 
   shugo build  [folder]   compile the project and compute every page
   shugo update [folder]   bring the site up to date: first the tables of
-                          src/data/ give their rows, all of them; then, after
+                          data/ give their rows, all of them; then, after
                           a change of the data, only what read a changed row
                           is computed; after a change of the project, it is
                           compiled again and every page is computed
@@ -46,10 +46,10 @@ The folder is the project; without it, the current one. Options:
   -check         with update: compute every page, whatever has changed, and
                  tell which pages came out different although no row of the
                  data database that they read has changed
-  -since WHEN    with update: the tables of src/data/ that have since() give
+  -since WHEN    with update: the tables of data/ that have since() give
                  only what changed: since the last update with "last", or
                  since a moment, 2026-11-23T12:00:00Z or seconds of Unix time
-  -table NAMES   with update: only these tables of src/data/, by commas or
+  -table NAMES   with update: only these tables of data/, by commas or
                  by repeating the option
   -allow-removal with update: let all() of a table remove most of its rows
   -runtime NAME  what runs the JavaScript of the project: bun or node
@@ -148,7 +148,7 @@ type command struct {
 	position       int64 // of the journal of the data database, at the latest build or update
 	addr, out      string
 	runtime        string
-	// What update syncs of src/data/, and what came of it.
+	// What update syncs of data/, and what came of it.
 	since        string
 	tables       tableList
 	allowRemoval bool
@@ -233,7 +233,7 @@ func (c *command) noted(report *evaluate.Report) {
 	}
 }
 
-// update brings the site up to date. The tables of src/data/ give their
+// update brings the site up to date. The tables of data/ give their
 // rows first; then the pages of a compiled project are computed again where
 // the data has changed. If the project itself has changed since it was
 // compiled, it is compiled again first.
@@ -295,8 +295,8 @@ func (c *command) lock() (func(), error) {
 	}, nil
 }
 
-// sync calls the tables of src/data/ and writes their rows into the data
-// database. A project without src/data/ has nothing to sync.
+// sync calls the tables of data/ and writes their rows into the data
+// database. A project without tables has nothing to sync.
 func (c *command) sync() error {
 	if c.since != "" {
 		if _, err := adapter.ParseSince(c.since); err != nil {
@@ -362,7 +362,7 @@ func (c *command) print(report any, words func() string) error {
 		encoder := json.NewEncoder(c.stdout)
 		encoder.SetIndent("", "  ")
 		if computed, ok := report.(*evaluate.Report); ok && c.synced != nil {
-			// What the tables of src/data/ gave comes along with the update.
+			// What the tables of data/ gave comes along with the update.
 			return encoder.Encode(struct {
 				*evaluate.Report
 				Sync *adapter.Report `json:"sync"`

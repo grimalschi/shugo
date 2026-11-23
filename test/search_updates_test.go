@@ -30,7 +30,7 @@ const firstProduct = `search("products", { text: ["title"], fields: ["slug", "pr
 func TestSearchAndQueryReadersUpdatePrecisely(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/_components/Summary.svelte --
 <script>
   import { query, search } from "shugo"
@@ -96,7 +96,7 @@ func TestSearchAndQueryReadersUpdatePrecisely(t *testing.T) {
 func TestSearchCanRelistOnlyItsOwnRoute(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/index.svelte --
 <h1>Home</h1>
 -- src/pages/featured/[slug].svelte --
@@ -130,7 +130,7 @@ func TestSearchCanRelistOnlyItsOwnRoute(t *testing.T) {
 func TestModuleScopeSearchKeepsDependency(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/index.svelte --
 <script module>
   import { search } from "shugo"
@@ -157,7 +157,7 @@ func TestModuleScopeSearchKeepsDependency(t *testing.T) {
 func TestSearchWithConcurrentWrite(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data":"data/shop.db"}
+{"database":"data/shop.db"}
 -- src/pages/index.svelte --
 <script>
   import { existsSync, renameSync } from "node:fs"

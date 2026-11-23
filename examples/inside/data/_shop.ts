@@ -1,6 +1,7 @@
-// The shop's own database, shop/shop.db beside the project, which the
-// shop's programs write. The tables of src/data/ read it; shugo update runs
-// them in the folder of the project. The pages read the data database.
+// Not a table, as its name starts with _: the code the tables of data/
+// share. It reads the shop's own database, shop/shop.db beside the project,
+// which the shop's programs write; shugo update runs the tables in the
+// folder of the project. The pages read the data database.
 type Row = Record<string, unknown>
 
 // Bun and Node both have SQLite built in, each under a name of its own.

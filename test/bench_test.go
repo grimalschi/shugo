@@ -29,9 +29,7 @@ func benchCatalogue(b *testing.B) (*site, int) {
 	if err := os.CopyFS(s.root, os.DirFS("../examples/catalog")); err != nil {
 		b.Fatal(err)
 	}
-	for _, made := range []string{"_build", "data"} {
-		os.RemoveAll(filepath.Join(s.root, made))
-	}
+	os.RemoveAll(filepath.Join(s.root, "_build"))
 	generate := exec.Command("node", "shop/generate.mjs", strconv.Itoa(size))
 	generate.Dir = s.root
 	if out, err := generate.CombinedOutput(); err != nil {

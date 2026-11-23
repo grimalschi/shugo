@@ -202,7 +202,7 @@ func run(p *project.Project, compiled *compile.Result, st *store.Store, options 
 		}
 	}()
 	if compiled.Site.Search && p.Data() == "" {
-		return nil, errors.New(`search() reads a table of the data database, and this project names none. Name it in shugo.json: { "data": "data/site.db" }`)
+		return nil, errors.New(`search() reads a table of the data database, and this project has none: give it tables in data/, or name a database that a program writes in shugo.json: { "database": "site.db" }`)
 	}
 	if !compiled.Site.Search && kept != compiled.ID {
 		if err := clearSearch(u); err != nil {

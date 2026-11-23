@@ -21,7 +21,7 @@ import (
 // computed.
 const dataShop = `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/components/Card.svelte --
 <script lang="ts">
 import { query } from "shugo"
@@ -316,7 +316,7 @@ INSERT INTO products VALUES ('p1', 'jug', 'Jug', 10, 'c1'), ('p2', 'cup', 'Cup',
 func TestDataQueries(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/among.svelte --
 <script>
 import { query } from "shugo"
@@ -402,7 +402,7 @@ func TestDataQueryMistakes(t *testing.T) {
 		"an unknown comparison":    {`query("products").where("price", "~", 5).all()`, `the comparisons are =, !=, <, <=, >, >=, like, in`},
 		"a join that hides a name": {`query("products").join("categories", "category", { as: "title" }).all()`, `a row already has "title"`},
 	} {
-		s := newSite(t, "-- shugo.json --\n{\"data\": \"data/shop.db\"}\n-- src/pages/index.svelte --\n<script>\nimport { query } from \"shugo\"\nconst rows = "+mistake[0]+"\n</script>\n<p>{rows.length}</p>\n")
+		s := newSite(t, "-- shugo.json --\n{\"database\": \"data/shop.db\"}\n-- src/pages/index.svelte --\n<script>\nimport { query } from \"shugo\"\nconst rows = "+mistake[0]+"\n</script>\n<p>{rows.length}</p>\n")
 		s.sql(queryRows)
 		if _, err := s.tryBuild(); err == nil || !strings.Contains(err.Error(), mistake[1]) {
 			t.Errorf("%s: %v", name, err)
@@ -413,7 +413,7 @@ func TestDataQueryMistakes(t *testing.T) {
 	if _, err := s.tryBuild(); err == nil || !strings.Contains(err.Error(), "this project names none") {
 		t.Errorf("no data database: %v", err)
 	}
-	s = newSite(t, "-- shugo.json --\n{\"data\": \"data/shop.db\"}\n-- src/pages/index.svelte --\n<p>Hi</p>\n")
+	s = newSite(t, "-- shugo.json --\n{\"database\": \"data/shop.db\"}\n-- src/pages/index.svelte --\n<p>Hi</p>\n")
 	if _, err := s.tryBuild(); err == nil || !strings.Contains(err.Error(), "is not there") {
 		t.Errorf("a data database that is not there: %v", err)
 	}
@@ -428,7 +428,7 @@ func TestDataQueryMistakes(t *testing.T) {
 func TestPagesAskForTheirRows(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/items/[id].svelte --
 <script module>
 import { query, page } from "shugo"
@@ -463,7 +463,7 @@ console.log("item " + item.id)
 func TestSharedBlockThatFails(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/components/Card.svelte --
 <script>
 import { query } from "shugo"
@@ -510,7 +510,7 @@ const rows = query("products").select("id").where({ category: "c2" }).all()
 func TestDataJournalStartsAnew(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/index.svelte --
 <script>
 import { query } from "shugo"
@@ -551,7 +551,7 @@ const rows = query("products").select("title").order("title").all()
 func TestDataOutsideTheDatabase(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- note.txt --
 old
 -- src/pages/index.svelte --
@@ -579,7 +579,7 @@ const count = query("products").count()
 func TestDataPageBehindAnother(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/pages/products/special.svelte --
 <h1>Special</h1>
 -- src/pages/products/[slug].svelte --
@@ -613,7 +613,7 @@ console.log("page " + item.id)
 func TestDataPageChangesRoutes(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/components/Card.svelte --
 <script>
 import { query } from "shugo"
@@ -675,7 +675,7 @@ console.log("loose " + item.id)
 func TestLayoutKeptForEveryPage(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
-{"data": "data/shop.db"}
+{"database": "data/shop.db"}
 -- src/site.html --
 <html><head><meta charset="utf-8">%shugo.head%</head><body>%shugo.body%</body></html>
 -- src/pages/+layout.svelte --
