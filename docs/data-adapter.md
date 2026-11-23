@@ -5,6 +5,7 @@ How `shugo update` brings the data of a project's sources into its data database
 ## Decisions
 
 - **A list, or rows one at a time.** A table returns its rows as a list, which is enough for most tables, or gives them one at a time when it is too large to hold. `shugo update` writes every row as it comes and reads the journal a batch at a time, so an update of any size takes the memory of a few rows: [Memory](#memory). Accepted by the author of the project on 23 November 2026, once a gigabyte was measured.
+- **A source that answered with nothing does not empty a table.** An `all()` that would remove more than ten rows and more than half of its table stops the update before anything is written, and the site stays as it was: a source that answered with nothing, or with its first page only, is likelier than one that lost its records. `-allow-removal` lets such a removal through. Rows that `since()` gives with `deleted_at` are removed without the check. Kept as it was by the author of the project on 23 November 2026: [Failures](#failures).
 
 ## Implemented, pending approval
 
