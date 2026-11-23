@@ -11,66 +11,88 @@ The decisions of the author of the project, 23 November 2026:
 - **A stage of its own.** Data gets into the project database in a stage of its own, and pages only read it with `query`. Templates do not fetch from sources: updates would then come from many places in formats that would have to agree, pages would not show one state of the data, and every page would send its own request to the source.
 - **No long-lived process.** Shugo has no process that lives on to receive requests and write the database: such a process is open to the internet with the keys of the source and the right to write the data, and it defeats serverless hosting. A sync runs, finishes and exits.
 - **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
-- **The adapter is `src/data.ts`.** Every function it exports is a table named after the function. A function returns a flat list of rows, and every row has an `id`.
-- **Without a parameter, all the rows.** Such a function returns all its rows every time, and a row that is not in the list is removed. It needs no dates.
-- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. When the sync asks for changes, the function returns only the rows changed after `since`, and every row has `updated_at`; otherwise `since` is `undefined`, and the function returns all its rows. Shugo tells such a function by the parameter, not by its name. *Changed later the same day: `since` was first given by default and dropped by `shugo sync --full`; now a sync is full unless `shugo update` is run with `-since`.*
-- **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, in both modes: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next full sync.
+- **A file is a table.** The adapter is the folder `src/data/`: every file in it is a table named after the file, as every file of `src/pages/` is a page. `src/data/products.ts` is the table `products`. Code that several tables share lives in `src/lib/`; two tables that come from one request share a module there, which runs once per update.
+- **`all` and `since`.** A file exports two functions. `all()` returns all the rows of the table and is required. `since(moment)` returns only the rows changed after `moment`, a `Date`, and is optional. Every row has an `id`. A file that exports anything else but types is an error, so that a misspelt `sinse` does not pass unnoticed.
+- **A table with `since` carries dates.** Every row that either function of such a table returns has `updated_at`: by it Shugo remembers where the table stands, after `all()` too.
+- **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, from either function: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next `all()`.
 - **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
-- **Where `since` comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the function has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. The function filters in its own request to the source: `updated_at > since`, and also `deleted_at > since` when deleting a record does not change its `updated_at`.
-- **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the sync. The types of `query` are what the functions return, without `deleted_at`. A function may still check the answer of its source with a schema library.
+- **Where the moment comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the table has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. `since()` filters in its own request to the source: `updated_at > moment`, and also `deleted_at > moment` when deleting a record does not change its `updated_at`.
+- **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the update. The types of `query` are the rows that `all()` returns, without `deleted_at`. TypeScript cannot list the files of a folder, so Shugo writes these types into a small file of its own, a line per table, and keeps it current in `update`, `dev` and `check`. A function may still check the answer of its source with a schema library.
+- **A file gone, its table gone.** When a file of `src/data/` is removed, its table goes at the next update, as a page goes with its file. Tables that something else writes are not touched.
 
-The command, decided later the same day:
+The command:
 
-- **`shugo update` syncs, in full.** In a project with `src/data.ts`, `shugo update` first calls every function without an argument: every table gets all its rows, and a row that is not in the list is removed. Then it computes again what read the changed rows. Without `src/data.ts` it works as before, from the journal of the database. *Changed later the same day: the sync was first a command of its own, `shugo sync`. A sync always ended with an update, and an update without a sync had almost nothing left to do when the data comes only through `src/data.ts`.*
-- **`-since` asks for changes.** `shugo update -since last` gives every incremental function the moment Shugo remembers for its table, as said above; a table that was never synced is loaded whole. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given to the functions as it is: for repairs, such as reading the products of the last day again. A function without a parameter returns all its rows in either case.
-- **`-table` chooses the tables.** `shugo update -table products` syncs only `products`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name that is not a function of `src/data.ts` is an error that lists the functions there.
+- **`shugo update` syncs, in full.** In a project with `src/data/`, `shugo update` first calls `all()` of every table: every table gets all its rows, and a row that is not in the list is removed. Then it computes again what read the changed rows. Without `src/data/` it works as before, from the journal of the database.
+- **`-since` asks for changes.** `shugo update -since last` calls `since()` of every table that has it, with the moment Shugo remembers for the table; a table without `since()`, or one that was never synced, gets `all()`. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given as it is: for repairs, such as reading the products of the last day again.
+- **`-table` chooses the tables.** `shugo update -table products` syncs only the table of `src/data/products.ts`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name without a file in `src/data/` is an error that lists the tables there.
 - **`shugo build` and `shugo dev` do not touch the sources.** `shugo build` compiles the project and computes the whole site from the database as it is: after a change of the code, or without the network and the keys of the sources. `shugo dev` sees the data database change after an update and computes the pages again.
 - **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo update`. Two updates do not run at once: the second waits for the first.
+
+*How the day went. The adapter was first the file `src/data.ts`: every function it exported was a table, and a function that took a parameter was incremental. The sync was a command of its own, `shugo sync`, which gave `since` by default and dropped it with `--full`. Then a sync became full by default, with `-since` for the changes. Then `shugo update` took the sync over: a sync always ended with an update, and an update without a sync had almost nothing left to do. Last the file became the folder `src/data/`, with `all` and `since` in every file, so that many tables are many files and no rule guesses the mode from the parameters of a function.*
 
 The words of the author of the project, 20 November 2026, and a decision of 21 November; what 23 November changed is marked.
 
 - The framework stores a copy of the project data in SQLite. It is a part of the architecture: a new state is compared with the copy, and the links between the data and the pages are built on it.
 - The capabilities of SQLite are used fully in Shugo's own work: the comparison, the links, the journal. What page queries may ask of the copy is discussed separately.
 - The adapter connects the project to any source and gives the data in one form: lists of records with a key. Which field is the key and which holds the date of change is said in the settings of the adapter. *Changed on 23 November 2026: the key is `id`, the date of change is `updated_at`, and there are no settings.*
-- The adapter is a class, and the project writes a subclass of it. *Replaced on 23 November 2026: the adapter is the functions of `src/data.ts`.*
-- **Main mode.** The adapter loads the whole new set of data; what was changed, created and deleted is found by comparing it with the copy. *Holds: a function without `since`.*
-- **Additional mode.** After a full load, point changes can be handed over by hand: new rows, changed rows, keys of deleted rows. *Replaced on 23 November 2026: changes come from a function with `since`, and deletions as rows with `deleted_at`.*
-- Nested data, such as the variants of a product, is laid out by the author of the project: as a table of its own or as one field. The framework imposes neither. *23 November 2026: in an incremental function a nested list is best kept as a field of its row. It changes together with the row, while a table of its own could not learn which of its rows were deleted.*
+- The adapter is a class, and the project writes a subclass of it. *Replaced on 23 November 2026: the adapter is the folder `src/data/`, a file for every table.*
+- **Main mode.** The adapter loads the whole new set of data; what was changed, created and deleted is found by comparing it with the copy. *Holds: `all()`.*
+- **Additional mode.** After a full load, point changes can be handed over by hand: new rows, changed rows, keys of deleted rows. *Replaced on 23 November 2026: changes come from `since()`, and deletions as rows with `deleted_at`.*
+- Nested data, such as the variants of a product, is laid out by the author of the project: as a table of its own or as one field. The framework imposes neither. *23 November 2026: in a table with `since` a nested list is best kept as a field of its row. It changes together with the row, while a table of its own could not learn which of its rows were deleted.*
 - Changes of the copy are found from the journal that its triggers keep, not from an obligatory `updated_at`. *Holds: `updated_at` serves the request to the source, not the comparison.*
 - The adapter most likely runs from the command line.
-- Shugo lays out the tables of the copy. The adapter says what data will come — the fields and their types, as a schema in TypeScript, probably on Valibot or Zod — and Shugo chooses the types of SQLite from it. *Replaced on 23 November 2026: there is no schema; the kinds of the columns come from the values, and the types of `query` from what the functions return.*
+- Shugo lays out the tables of the copy. The adapter says what data will come — the fields and their types, as a schema in TypeScript, probably on Valibot or Zod — and Shugo chooses the types of SQLite from it. *Replaced on 23 November 2026: there is no schema; the kinds of the columns come from the values, and the types of `query` from what `all()` returns.*
 - A date that the adapter sends is kept as a date in the copy.
 - Shugo builds the indexes of the copy itself: it knows all the queries of the project and the columns they search. The author of the adapter does not describe indexes.
 - 21 November 2026: changes of data come through the adapter; a separate mechanism of partial reloading is not made.
 
 ## How it looks
 
+```
+src/data/
+  categories.ts     the table categories
+  products.ts       the table products
+src/lib/
+  cms.ts            the project's own reading of its source
+```
+
 ```ts
-// src/data.ts
+// src/data/categories.ts
+import { cms } from "@/lib/cms"
 
-// All the rows every time: a category that is not in the list is removed.
-export async function categories() {
-  const items = await cms("/api/categories")
-  return items.map((c) => ({ id: c.id, title: c.title, position: c.position }))
-}
-
-// Incremental: since is undefined unless shugo update is run with -since.
-export async function products(since?: Date) {
-  const items = await cms("/api/products?with_deleted=1" + (since ? `&updated_after=${since.toISOString()}` : ""))
-  return items.map((p) => ({
-    id: p.id,
-    slug: p.slug,
-    title: p.title,
-    price: p.price_cents,
-    category: p.category_id,
-    variants: p.variants,
-    updated_at: p.updated_at,
-    deleted_at: p.deleted_at,
-  }))
+// All the categories, every time: one that is not in the list is removed.
+export async function all() {
+  return (await cms("/api/categories")).map((c) => ({ id: c.id, title: c.title, position: c.position }))
 }
 ```
 
-`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page. `updated_at` and `deleted_at` are a `Date` or text in ISO 8601, as the source gives them. Several sources are several functions in the same file. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
+```ts
+// src/data/products.ts
+import { cms } from "@/lib/cms"
+
+const row = (p) => ({
+  id: p.id,
+  slug: p.slug,
+  title: p.title,
+  price: p.price_cents,
+  category: p.category_id,
+  variants: p.variants,
+  updated_at: p.updated_at,
+  deleted_at: p.deleted_at,
+})
+
+// All the products.
+export async function all() {
+  return (await cms("/api/products")).map(row)
+}
+
+// The products changed or deleted after the moment.
+export async function since(moment: Date) {
+  return (await cms("/api/products", { updated_after: moment, with_deleted: true })).map(row)
+}
+```
+
+`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page, with the parameters it is given. `updated_at` and `deleted_at` are a `Date` or text in ISO 8601, as the source gives them. Several sources are several modules in `src/lib/`. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
 
 A page reads the tables as before:
 
@@ -78,15 +100,15 @@ A page reads the tables as before:
 const item = query("products").where({ slug: page.params.slug }).first()
 ```
 
-`query("products")` knows the fields from what `products()` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
+`query("products")` knows the fields from what `all()` of `src/data/products.ts` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
 
 The command:
 
 ```
-shugo update                                     every table, all rows; then the site
-shugo update -table products                     only products, all rows
-shugo update -since last                         what changed since the last sync
-shugo update -since 2026-11-23T12:00:00Z         what changed since this moment
+shugo update                                     all() of every table; then the site
+shugo update -table products                     only src/data/products.ts, all rows
+shugo update -since last                         since() where a table has it, since the last sync
+shugo update -since 2026-11-23T12:00:00Z         since() from this moment
 shugo update -since 1795435200 -table products   the same in seconds of Unix time, one table
 shugo build                                      no sources: compile and compute the whole site
 ```
@@ -115,37 +137,42 @@ SQLite has no type for dates: a date is kept as text or as a number, and its dat
 
 ### How `shugo update` syncs
 
+Go bundles the files of `src/data/` with esbuild, as it does the code of the pages, and runs them in Bun or Node, the `runtime` of `shugo.json`, in a process of its own: this code may wait, as `await fetch` does, and the keys of the sources come from the environment. A page that imports a file of `src/data/` for more than its types is an error of the build: pages read the tables with `query`.
+
 One run, then it exits:
 
-1. Calls the functions of the chosen tables, with `since` when the update asks for changes.
+1. Calls the functions of the chosen tables: `since(moment)` where the update asks for changes and the table has it, `all()` otherwise.
 2. Lays their rows into a staging database next to the data database, which is not touched yet.
-3. Applies the staging database in one transaction, together with the new `since` of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
+3. Applies the staging database in one transaction, together with the new moment of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
 4. Computes again what read a changed column, as `shugo update` always has.
 
-A failure in the first three steps leaves the data, `since` and the site as they were, and the next update asks the same again. A failure in the fourth, such as an error in a template, leaves the new data in the database and the site as it was; the next update computes what is left, since the journal keeps the changes until an update has dealt with them.
+A failure in the first three steps leaves the data, the moments and the site as they were, and the next update asks the same again. A failure in the fourth, such as an error in a template, leaves the new data in the database and the site as it was; the next update computes what is left, since the journal keeps the changes until an update has dealt with them.
 
-When `src/data.ts` changes, Shugo forgets the moments it remembers, and the next `-since last` loads every table whole: rows synced before may lack a field the new code gives.
+When the code of a table changes — its file, or a module it imports, as esbuild tells — Shugo forgets the moment of that table, and the next `-since last` calls its `all()`: rows synced before may lack a field the new code gives.
 
-A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo update -allow-removal` removes them.
+A full list that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than a source that lost most of its records. `shugo update -allow-removal` removes them.
 
 A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo update -since last`, and the update reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
 
 Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
 
+When the adapter is done, the examples take their data the way sites will. catalog, search and inside get `src/data/` and a source of their own — the database of the shop with `updated_at` and `deleted_at`, small files — and their stands change the source, not the database of Shugo. The numbers of the catalog stand will then include the sync; its report should keep the computing of the pages apart, to compare with the numbers of today.
+
 ### Measured on a prototype
 
-A prototype of 23 November 2026 ran a `src/data.ts` like the one above against a small stand-in for a CMS, on Node, with the real `shugo update`.
+Prototypes of 23 November 2026 ran the scheme against a small stand-in for a CMS, on Node, with the real `shugo update`: first with a single `src/data.ts`, then with the folder `src/data/`, `all` and `since`. Both gave the same results.
 
-| Change in the CMS | What the function returned | What happened to the site |
+| Change in the CMS | What the table returned | What happened to the site |
 | --- | --- | --- |
 | None | nothing new | nothing computed, 2–3 ms |
 | A price | 1 row | `/` and `/products/jug` computed |
 | The stock of a variant, in a field of the product | 1 row | only `/products/jug` computed |
 | A product deleted | `{ id, deleted_at }` | `/products/dish` removed |
-| A product deleted without a trace | nothing | removed by the next full sync |
+| A product deleted without a trace | nothing | removed by the next `all()` |
 
 - A changed price made one line in the journal; a sync that got the same rows again made none.
-- A sync that finds no changes took 0.15–0.18 s on Node: about 0.1 s to call the functions and lay out their rows — Node starting, the module loading, the requests — 30 ms to apply them, the step Go would do, and 10 ms for the update.
+- An update that finds no changes took 0.15–0.2 s on Node: 0.11–0.13 s to call the tables and lay out their rows — Node starting, the modules loading, the requests — about 30 ms to apply them, the step Go would do, and 10 ms to compute.
+- `-table products` called only `products`; a misspelt export, a row without `updated_at` in a table with `since`, and a name without a file stopped the update with a message.
 - The full load measured on 20 November 2026 holds for the comparison: the 950,686 records of the catalog stand, 100,000 products in seven tables, were written to a staging database in 1.6–1.7 s on Bun and compared by SQLite in 1.9–2.1 s. The journal got exactly the 40 rows that differed, and nothing when nothing had changed. That is about 3.5 s per million records, not counting reading the source.
 
 ### What Shugo still lacks
@@ -153,10 +180,13 @@ A prototype of 23 November 2026 ran a `src/data.ts` like the one above against a
 - The sync in `shugo update`, with the staging database and the comparison in Go.
 - `query` giving back what the function returned: `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
 - A column that appears in the rows is added to its table; the site is then computed whole once, as after any change of a table.
-- The types of `query` from `src/data.ts`, without generating code: one type in the package `shugo`, checked with TypeScript 5.9.3.
+- The file of types, a line per file of `src/data/`. Checked with TypeScript 5.9.3: with the file, `query` knows the tables and their rows; without it, as in a project without `src/data/`, any table and any row pass. The package `shugo` finds it through a path that falls back to its own file of no tables.
 
   ```ts
-  type Tables = { [name in keyof typeof data]: Omit<Awaited<ReturnType<(typeof data)[name]>>[number], "deleted_at"> }
+  // written by shugo
+  export interface Tables {
+    products: Omit<Awaited<ReturnType<typeof import("../../src/data/products").all>>[number], "deleted_at">
+  }
   ```
 
 ### Indices
@@ -177,7 +207,7 @@ The scheme has changed the database tables have changed. The journal can not say
 
 ### Libraries without synchronous option
 
-Page is calculated without waiting: `await` is not in its code. A library that can only wait Markdown parsing with plugins, API query, code highlighting cannot be called for each page. Its place is a function of `src/data.ts`: it waits as long as necessary, and puts the finished HTML articles in the database, the answer is API, the data is analyzed. What you need once for the entire calculation, for example, created a backlight, you can wait at the top level of the module from `src/lib/` or `<script module>`. The author of the project postponed the question whether this is enough, here 22 November 2026 year; advice - enough.
+Page is calculated without waiting: `await` is not in its code. A library that can only wait Markdown parsing with plugins, API query, code highlighting cannot be called for each page. Its place is a table of `src/data/`: it waits as long as necessary, and puts the finished HTML articles in the database, the answer is API, the data is analyzed. What you need once for the entire calculation, for example, created a backlight, you can wait at the top level of the module from `src/lib/` or `<script module>`. The author of the project postponed the question whether this is enough, here 22 November 2026 year; advice - enough.
 
 Another way is to allow `await` in the page itself, in `<script>` and in the markup. The author of the project postponed it, 23 November 2026. What is clarified:
 
@@ -192,8 +222,8 @@ It is worth returning to this when you need a library that has only an asynchron
 ## Open questions
 
 - What page queries may ask of the database. Shugo tracks its own query builder exactly; raw SQL could be tracked only roughly, by tables and columns. Pages ask through `query` only.
-- Ready functions for common sources: Markdown and JSON files, SQL databases, well-known CMSs.
+- Ready modules for `src/lib/` that read common sources: Markdown and JSON files, SQL databases, well-known CMSs.
 - A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
-- Images from the source: a function downloads them into the project along with the data ([Images](images.md)).
+- Images from the source: a table downloads them into the project along with the data ([Images](images.md)).
 - Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
-- How `shugo update` syncs inside, the forgetting of the remembered moments after a change of `src/data.ts`, and the stop on a mass removal, above, wait for the decision of the author.
+- How `shugo update` syncs inside, the forgetting of a table's moment after a change of its code, the stop on a mass removal and the examples, above, wait for the decision of the author.

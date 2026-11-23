@@ -8,8 +8,8 @@ The document describes where the data for pages comes from and when they are loa
 - Your data can load pages, layouts and components.
 - The framework is not tied to a data source: it can be a database, file or someone else's API. What has changed is determined by comparison, not tracking the source.
 - While each update, the process starts anew and loads all the data; then the result is compared to the past. *Replaced by solutions from 20 November 2026 year:* update recognizes changes from the database log and calculates only what they touched - [Change tracking](../docs/change-tracking.md#decisions).
-- Updating part of the data on signals from sources is a good idea for the future. *Updated 21 November 2026 year:* point data changes bring adapter — [proposal](../docs/proposals/data-adapter.md). *Changed on 23 November 2026:* a function of `src/data.ts` that takes `since` returns only the rows changed after it, and deleted rows with `deleted_at`.
-- The framework stores a copy of the project data in SQLite; data from the source brings an adapter to it: [Data adapter](../docs/proposals/data-adapter.md). *23 November 2026:* the adapter is the file `src/data.ts`; every function it exports is a table named after it, and `shugo update` writes the rows the function returns before it computes the pages. Not done yet.
+- Updating part of the data on signals from sources is a good idea for the future. *Updated 21 November 2026 year:* point data changes bring adapter — [proposal](../docs/proposals/data-adapter.md). *Changed on 23 November 2026:* a table of `src/data/` with a function `since(moment)` returns only the rows changed after the moment, and deleted rows with `deleted_at`.
+- The framework stores a copy of the project data in SQLite; data from the source brings an adapter to it: [Data adapter](../docs/proposals/data-adapter.md). *23 November 2026:* the adapter is the folder `src/data/`; every file in it is a table named after the file, its `all()` returns the rows, and `shugo update` writes them before it computes the pages. Not done yet.
 - Pages are calculated without waiting: `await`, `getStaticPaths` synchronous is not in the code of pages and components. The wait is left from the first version, where the code itself loaded data over the network. 21 solved on November 2026 year.
 - `await` at the top level `<script module>` is also prohibited - intentionally, until you see where the wait is needed: so are the data that go past the base (the decision of the author of the project 22 November 2026 years). *Cancelled by the decision of the author of the project 23 November 2026 year: at the top level `<script module>` and site modules `await` again works.*
 - The query constructor remains as it is; a new one is added as needed, and the first in line is to track the links between tables (21 solution of November 2026 year).
@@ -54,7 +54,7 @@ What it gave:
 - first store assembly on 100,000 products, measured 21 November 2026 year: calculation on Bun 7.41–7.44 s instead of 7.50–7.75 s, on Node 9.66–9.82 s instead of 10.88–11.46 s; on updates from several pages of difference is not visible
 - the framework code is simpler: there is no pool of 32 pages and `AsyncLocalStorage`.
 
-What is lost: a library without a synchronous option cannot be called for each page. Its place is a function of `src/data.ts`, the [data adapter](../docs/proposals/data-adapter.md), which prepares the data before the pages are computed, or the top of a module.
+What is lost: a library without a synchronous option cannot be called for each page. Its place is a table of `src/data/`, the [data adapter](../docs/proposals/data-adapter.md), which prepares the data before the pages are computed, or the top of a module.
 
 ### What is worth knowing
 
