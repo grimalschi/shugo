@@ -12,7 +12,7 @@ The decisions of the author of the project, 23 November 2026:
 - **No long-lived process.** Shugo has no process that lives on to receive requests and write the database: such a process is open to the internet with the keys of the source and the right to write the data, and it defeats serverless hosting. A sync runs, finishes and exits.
 - **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
 - **Two contours, two folders.** The site and the sync of its data are two contours: `src/` is the site, which is compiled, computed and goes to Go; `data/`, beside it at the root of the project, holds the tables, which only `shugo update` runs, in a process of their own.
-- **A file is a table.** Every file of `data/` is a table named after the file, as every file of `src/pages/` is a page. `data/products.ts` is the table `products`. A file or a folder of `data/` whose name starts with `_` holds code the tables share, as such names are no pages in `src/pages/`; another folder is an error. Two tables that come from one request share such a module, which runs once per update.
+- **A table is marked.** A file of `data/` whose name ends with `.table.ts` or `.table.js` is a table named after it, at any depth, as `.island.svelte` marks an island: `data/products.table.ts` is the table `products`. Everything else in `data/` is the tables' own: the code they share, under any name, and the files they read, beside them; folders group them as the project likes. Two files of one table are an error. Two tables that come from one request share a module, which runs once per update. A JSON file beside its table is imported, and an update reads it anew, since it bundles the tables every time.
 - **The database is Shugo's.** A project with tables keeps its data database in `_build/data.db`, as it keeps the store. The setting `data` of `shugo.json` is called `database` and names a database that another program writes; the old name is an error that says so.
 - **`all` and `since`.** A file exports two functions. `all()` returns all the rows of the table and is required. `since(moment)` returns only the rows changed after `moment`, a `Date`, and is optional. Every row has an `id`. A file that exports anything else but types is an error, so that a misspelt `sinse` does not pass unnoticed.
 - **A table with `since` carries dates.** Every row that either function of such a table returns has `updated_at`: by it Shugo remembers where the table stands, after `all()` too.
@@ -26,11 +26,11 @@ The command:
 
 - **`shugo update` syncs, in full.** In a project with tables in `data/`, `shugo update` first calls `all()` of every table: every table gets all its rows, and a row that is not in the list is removed. Then it computes again what read the changed rows. Without tables it works as before, from the journal of the database.
 - **`-since` asks for changes.** `shugo update -since last` calls `since()` of every table that has it, with the moment Shugo remembers for the table; a table without `since()`, or one that was never synced, gets `all()`. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given as it is: for repairs, such as reading the products of the last day again.
-- **`-table` chooses the tables.** `shugo update -table products` syncs only the table of `data/products.ts`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name without a file in `data/` is an error that lists the tables there.
+- **`-table` chooses the tables.** `shugo update -table products` syncs only the table of `data/products.table.ts`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name without a file in `data/` is an error that lists the tables there.
 - **`shugo build` and `shugo dev` do not touch the sources.** `shugo build` compiles the project and computes the whole site from the database as it is: after a change of the code, or without the network and the keys of the sources. `shugo dev` sees the data database change after an update and computes the pages again.
 - **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo update`. Two updates do not run at once: the second waits for the first.
 
-*How the day went. The adapter was first the file `src/data.ts`: every function it exported was a table, and a function that took a parameter was incremental. The sync was a command of its own, `shugo sync`, which gave `since` by default and dropped it with `--full`. Then a sync became full by default, with `-since` for the changes. Then `shugo update` took the sync over: a sync always ended with an update, and an update without a sync had almost nothing left to do. Then the file became the folder `src/data/`, with `all` and `since` in every file, so that many tables are many files and no rule guesses the mode from the parameters of a function, and the code the tables shared lay in `src/lib/`. Last the folder left `src/` for the root of the project, `data/`, since the site and the sync are two contours; the code the tables share moved into files of `data/` whose names start with `_`, and the database, which was `data/site.db` and named in `shugo.json`, into `_build/data.db`.*
+*How the day went. The adapter was first the file `src/data.ts`: every function it exported was a table, and a function that took a parameter was incremental. The sync was a command of its own, `shugo sync`, which gave `since` by default and dropped it with `--full`. Then a sync became full by default, with `-since` for the changes. Then `shugo update` took the sync over: a sync always ended with an update, and an update without a sync had almost nothing left to do. Then the file became the folder `src/data/`, with `all` and `since` in every file, so that many tables are many files and no rule guesses the mode from the parameters of a function, and the code the tables shared lay in `src/lib/`. Last the folder left `src/` for the root of the project, `data/`, since the site and the sync are two contours; the code the tables share moved into files of `data/` whose names start with `_`, and the database, which was `data/site.db` and named in `shugo.json`, into `_build/data.db`. Then the tables were marked instead of what is not a table: a table is a file named `*.table.ts`, the names on `_` went, and the files a table reads came into `data/` beside it.*
 
 The words of the author of the project, 20 November 2026, and a decision of 21 November; what 23 November changed is marked.
 
@@ -52,15 +52,15 @@ The words of the author of the project, 20 November 2026, and a decision of 21 N
 
 ```
 data/
-  _cms.ts           code the tables share: the project's own reading of its source
-  categories.ts     the table categories
-  products.ts       the table products
-src/                the site, which reads the tables with query
+  cms.ts                  code the tables share: the project's own reading of its source
+  categories.table.ts     the table categories
+  products.table.ts       the table products
+src/                      the site, which reads the tables with query
 ```
 
 ```ts
-// data/categories.ts
-import { cms } from "./_cms"
+// data/categories.table.ts
+import { cms } from "./cms"
 
 // All the categories, every time: one that is not in the list is removed.
 export async function all() {
@@ -69,8 +69,8 @@ export async function all() {
 ```
 
 ```ts
-// data/products.ts
-import { cms } from "./_cms"
+// data/products.table.ts
+import { cms } from "./cms"
 
 const row = (p) => ({
   id: p.id,
@@ -94,7 +94,7 @@ export async function since(moment: Date) {
 }
 ```
 
-`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page, with the parameters it is given. `updated_at` and `deleted_at` are a `Date` or text in ISO 8601, as the source gives them. Several sources are several modules of `data/` named with `_`. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
+`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page, with the parameters it is given. `updated_at` and `deleted_at` are a `Date` or text in ISO 8601, as the source gives them. Several sources are several modules of `data/`, or folders of them. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
 
 A page reads the tables as before:
 
@@ -102,13 +102,13 @@ A page reads the tables as before:
 const item = query("products").where({ slug: page.params.slug }).first()
 ```
 
-`query("products")` knows the fields from what `all()` of `data/products.ts` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
+`query("products")` knows the fields from what `all()` of `data/products.table.ts` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
 
 The command:
 
 ```
 shugo update                                     all() of every table; then the site
-shugo update -table products                     only data/products.ts, all rows
+shugo update -table products                     only data/products.table.ts, all rows
 shugo update -since last                         since() where a table has it, since the last sync
 shugo update -since 2026-11-23T12:00:00Z         since() from this moment
 shugo update -since 1795435200 -table products   the same in seconds of Unix time, one table
@@ -153,7 +153,7 @@ The examples catalog, search and inside take their data the way sites will: each
   ```ts
   // written by shugo
   export interface Tables {
-    products: Omit<Awaited<ReturnType<typeof import("../../data/products").all>>[number], "deleted_at">
+    products: Omit<Awaited<ReturnType<typeof import("../../data/products.table").all>>[number], "deleted_at">
   }
   ```
 

@@ -4,7 +4,7 @@ Shugo is a framework for static sites with interactive islands. Pages, layouts, 
 
 A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the document shell once in `src/site.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
 
-Site data lives in a project SQLite database. The folder `data/`, beside `src/`, syncs it: every file there is a table that reads a source, such as a CMS, an API, or files, and `shugo update` writes the rows that differ into `_build/data.db`. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
+Site data lives in a project SQLite database. The folder `data/`, beside `src/`, syncs it: every file there named `*.table.ts` is a table that reads a source, such as a CMS, an API, or files, and `shugo update` writes the rows that differ into `_build/data.db`. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
 
 The [specification](spec/README.md) covers project authoring, accepted decisions, and open questions. The [architecture docs](docs/README.md) describe the internals, and [proposals](docs/proposals/README.md) track potential changes.
 

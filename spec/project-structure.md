@@ -8,7 +8,7 @@ The document describes what folders and files are in the project on Shugo and wh
 - Project settings are the `shugo.json` file at the root.
 - Everything that framework writes is stored in the `_build` folder.
 - The site code is in the folder `src/` (the decision of the author of the project 21 November 2026 year).
-- The synchronization of the data and the site are two contours, and they are two folders: `src/` is the site, which is compiled, computed and goes to Go; `data/` beside it holds the tables of the data database, a file for each, which only `shugo update` runs. A file or folder of `data/` whose name starts with `_` is code the tables share. A project with tables keeps its data database in `_build/data.db`; the setting `data` of `shugo.json` is called `database` and is for a database that another program writes (the decision of the author of the project 23 November 2026). See [Data from sources](data-loading.md#data-from-sources-data).
+- The synchronization of the data and the site are two contours, and they are two folders: `src/` is the site, which is compiled, computed and goes to Go; `data/` beside it holds the tables of the data database, which only `shugo update` runs. A table is a file named `*.table.ts`, anywhere in `data/`; everything else there — the code the tables share, the files they read — is theirs. A project with tables keeps its data database in `_build/data.db`; the setting `data` of `shugo.json` is called `database` and is for a database that another program writes (the decision of the author of the project 23 November 2026). See [Data from sources](data-loading.md#data-from-sources-data).
 - The document around the pages — `<html>`, `<head>`, `<body>` — is written in `src/site.html` (22 decision of November 2026 year), see [Layouts](layouts.md#site-shell).
 - `sitemap.xml`, `robots.txt` and other files not in HTML write `.ts` modules among pages (22 solution November 2026 years), see [Routing](routing.md#files-not-in-html).
 - Svelte sewn in Shugo One version - compiler, server and browser parts: the project does not need to put a package `svelte`neither for pages nor for islands (decision by the author of the draft 22 November 2026 years). *Changed by the decision of the author of the project 23 November 2026 year: see the following item.*
@@ -31,8 +31,9 @@ src/             the site
   components/    components
   lib/           general code on TypeScript: functions, constants
   styles/        styles
-data/            the tables of the data database, a file for each: shugo update runs them
-  _shop.ts       code the tables share: its name starts with _
+data/            the sync of the data: shugo update runs it
+  posts.table.ts a table of the data database: query("posts")
+  cms.ts         code the tables share, and the files they read: anything not *.table.ts
 public/          files that are given as is: /robots.txt, /img/logo.svg
 _build/          result of the framework, data.db among it; git is not included
 ```

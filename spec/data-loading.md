@@ -37,11 +37,11 @@ The function from the module in `src/lib/` can also ask the base: `query` is imp
 
 ### Data from sources: `data/`
 
-The data of a site usually lives somewhere else: in a CMS, an API, files, the database of a shop. The folder `data/`, beside `src/`, syncs it: every file of `data/` is a table of the data database, named after the file, and reads its source. The site and the sync are two contours: `src/` is compiled, computed and served; `data/` only runs in `shugo update`, in a process of its own.
+The data of a site usually lives somewhere else: in a CMS, an API, files, the database of a shop. The folder `data/`, beside `src/`, syncs it: every file of `data/` whose name ends with `.table.ts` is a table of the data database, named after the file, and reads its source. The site and the sync are two contours: `src/` is compiled, computed and served; `data/` only runs in `shugo update`, in a process of its own.
 
 ```ts
-// data/products.ts: the table products
-import { cms } from "./_cms"
+// data/products.table.ts: the table products
+import { cms } from "./cms"
 
 const row = (p) => ({ id: p.id, slug: p.slug, title: p.title, price: p.price_cents, updated_at: p.updated_at, deleted_at: p.deleted_at })
 
@@ -59,7 +59,8 @@ export async function since(moment: Date) {
 - `all()` is required: it returns every row the source has. `since(moment)` may be left out: it returns the rows changed after `moment`, a `Date`. A file exports these two and types only; anything else is an error, so that a misspelt `sinse` does not pass.
 - A row is a plain object with an `id`, a text or a number, unique in the table. Its fields are the columns: text, numbers, `true` and `false`, `Date`, objects and lists. A column holds one kind of value in all rows; a row without a field leaves the column empty. No schema is written: the kinds come from the values.
 - A row with `deleted_at` is a row the source deleted: the table loses it, and the column `deleted_at` is not kept. In a table with `since()`, every row of both functions has `updated_at`.
-- Code that tables share lives in a file or a folder of `data/` whose name starts with `_`, as such names are no pages in `src/pages/`: `data/_cms.ts`. Two tables that come from one request share a module there: it runs once per update. Another folder in `data/` is an error, since a table is a file. The pages never import `data/`; they read the tables with `query`.
+- A table is a file named `*.table.ts` or `*.table.js`, anywhere in `data/`; two files of one table are an error. Everything else there is the tables' own: the code they share, under any name, `data/cms.ts`, and the files they read, beside them. Folders group them as the project likes, by source or otherwise. Two tables that come from one request share a module: it runs once per update. The pages never import `data/`; they read the tables with `query`.
+- A JSON file beside its table is simply imported, `import products from "./products.json"`: the update bundles the tables anew every time, so the import reads the file as it is then, and only the rows that differ reach the database.
 - The files run in Bun or Node, the `runtime` of the project, in a process of their own and in the folder of the project, so `readFileSync("source/items.json")` reads a file beside it. They may wait: `await fetch(…)` is at home here. Keys of a source come from the environment.
 
 `shugo update` calls the tables first, then computes the pages:
