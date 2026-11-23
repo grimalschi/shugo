@@ -28,7 +28,7 @@ The reasons are in [20](../spec/decisions.md#20-storage).
 | `route` | route number | I read the list of the route pages. |
 | `shape`, `reads` | type of reading; view, search values and reader | reads Expanded for Search: Those who read the changed line are found ([Change tracking](change-tracking.md)) |
 | `plan` | question to the database | questions for which the project database already has an index |
-| `meta` | name | project framework, build name, storage version, its random name, the beginning of the history of changes, the results, to which line of the log data are taken into account |
+| `meta` | name | project framework, build name, storage version, its random name, the beginning of the history of changes, the results, to which line of the log data are taken into account, what the latest computation of the whole site warned about |
 
 The project framework along with the `src/site.html` shell lies in storage next to the records and changes with them with one transaction. Rantime does not need other build files.
 

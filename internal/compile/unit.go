@@ -25,10 +25,10 @@ type unit struct {
 }
 
 // warnings are what Svelte warns about in the file, each with its place.
-func (u *unit) warnings() []string {
-	out := make([]string, len(u.Warnings))
+func (u *unit) warnings() Errors {
+	out := make(Errors, len(u.Warnings))
 	for i, w := range u.Warnings {
-		out[i] = (&Error{Path: u.path, Line: w.Line, Column: w.Column, Message: w.Text}).Error()
+		out[i] = &Error{Path: u.path, Line: w.Line, Column: w.Column, Message: w.Text}
 	}
 	return out
 }

@@ -230,7 +230,7 @@ const Shown = Countdown
 	if err != nil {
 		t.Fatal(err)
 	}
-	warnings := strings.Join(compiled.Warnings, "\n")
+	warnings := compiled.Warnings.Error()
 	for _, want := range []string{
 		"src/components/Countdown.svelte:2:22: `<svelte:self>` is deprecated — use self-imports",
 		"src/pages/index.svelte:5:1: `<svelte:component>` is deprecated in runes mode",

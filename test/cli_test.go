@@ -18,7 +18,7 @@ func shugo(t *testing.T, arguments ...string) (stdout, stderr string, status int
 	t.Helper()
 	var out, errs bytes.Buffer
 	// Only the commands that run the project's code take a runtime.
-	if runtime := os.Getenv("SHUGO_RUNTIME"); runtime != "" && slices.Contains([]string{"build", "update", "dev"}, arguments[0]) {
+	if runtime := os.Getenv("SHUGO_RUNTIME"); runtime != "" && slices.Contains([]string{"build", "update", "dev", "status"}, arguments[0]) {
 		arguments = append(arguments, "-runtime", runtime)
 	}
 	status = cli.Main(arguments, &out, &errs)

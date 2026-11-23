@@ -42,6 +42,7 @@ bin/shugo build examples/basic        # compile and evaluate all pages
 bin/shugo update examples/basic       # reevaluate pages and blocks affected by changes
 bin/shugo serve examples/basic        # serve the site
 bin/shugo export examples/basic       # write files to examples/basic/_build/dist
+bin/shugo status examples/basic       # report errors and warnings; -pages / lists every page
 ```
 
 Once the npm packages are published, a site project can run `bun add shugo` and then `bunx shugo build`. The package includes types for the `shugo` module. The project's `tsconfig.json` can be as short as `{ "extends": "shugo/tsconfig.json" }`. Build the packages with `go run npm/make.go -version 0.1.0`. The [command-line reference](spec/cli.md) covers the package layout and installation.

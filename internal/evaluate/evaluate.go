@@ -67,7 +67,7 @@ type Report struct {
 	Unseen  []string `json:"unseen,omitempty"`
 	// Warnings tell what the run found worth knowing about the project,
 	// such as a component that is kept apart for nothing.
-	Warnings []string `json:"warnings,omitempty"`
+	Warnings compile.Errors `json:"warnings,omitempty"`
 	// SearchIndexes counts the indices of searches built in this update.
 	SearchIndexes int `json:"searchIndexes,omitempty"`
 	// SearchRetries counts attempts discarded because the data database

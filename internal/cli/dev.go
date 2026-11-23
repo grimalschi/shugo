@@ -1,17 +1,23 @@
 package cli
 
 import (
+	"crypto/rand"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/grimalschi/shugo/internal/data"
+	"github.com/grimalschi/shugo/internal/evaluate"
 	"github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/server"
 )
@@ -20,39 +26,51 @@ import (
 // brings it up to date again whenever a file of the project changes: a
 // change of the project compiles it again and computes every page, a change
 // of the data computes only what read the rows that changed. Pages open in
-// a browser reload themselves.
+// a browser reload themselves. At statusPath it answers how the site
+// stands, as `shugo status` tells it, once the site is up to date with the
+// files and the data as they are when asked.
 func (c *command) dev() error {
 	st, err := c.open()
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	// SQLite removes the files it keeps beside a database when its last
-	// connection closes, and makes them again for the next one. Every update
-	// would then look like a change of the data and set off another. One
-	// connection held open keeps the files where they are; it also tells
-	// whether a write to the database has changed the data at all.
-	var held *data.DB
-	if path := c.project.Data(); path != "" {
-		if held, err = data.Open(path); err == nil {
-			defer held.Close()
+	// Updates are told from other goroutines than the one that tells where
+	// the site is.
+	var printing sync.Mutex
+	c.stdout, c.stderr = &locked{&printing, c.stdout}, &locked{&printing, c.stderr}
+	s := c.newSite(st)
+	defer func() {
+		// Stopped by its caller, which goes on running, dev lets an update
+		// under way end. Stopped by a signal, it does not wait: the process
+		// ends, and the project's code with it.
+		if c.ctx.Err() != nil {
+			s.close()
 		}
-	}
+	}()
 	live := &server.Live{}
 	pages := server.NewPages(st)
 	pages.Mounts = map[string]string{"body": server.LiveScript}
 
+	ctx, stop := signal.NotifyContext(c.ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	// A mistake in the project is not the end of development: it is
 	// printed, and the last good site stays up until the next change.
-	renew := func() {
-		if err := c.renew(st); err != nil {
+	s.updated = func(report *evaluate.Report, err error) {
+		switch {
+		case ctx.Err() != nil:
+			// Stopped: an interrupt stops the project's code too, and
+			// what the update says of it is no news.
+		case err != nil:
 			c.report(err)
-			return
+		default:
+			c.print(report, func() string { return summary(verb(report), report) })
+			live.Reload()
 		}
-		live.Reload()
 	}
-	renew()
 
+	// The files are watched from the start: a change made during the first
+	// update is seen.
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return err
@@ -61,10 +79,22 @@ func (c *command) dev() error {
 	if err := watch(watcher, c.project.Root); err != nil {
 		return err
 	}
+	// The updates run apart from the watcher, which meanwhile notes the
+	// changes as they come.
+	asked := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-asked:
+				s.update()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 	go func() {
 		// Editors write a file in several steps; wait until they are done.
 		var settle <-chan time.Time
-		files := false
 		for {
 			select {
 			case event, open := <-watcher.Events:
@@ -77,17 +107,17 @@ func (c *command) dev() error {
 				if event.Has(fsnotify.Create) {
 					watch(watcher, event.Name) // a new folder
 				}
-				files = files || !c.isData(event.Name)
 				settle = time.After(80 * time.Millisecond)
 			case <-settle:
 				settle = nil
-				// Shugo writes to the data database itself: it makes an
-				// index, it drops the lines of the journal it has read.
-				// Only what the journal has not told yet is a change.
-				if files || c.moved(held) {
-					renew()
+				// The update tells whether anything has changed: Shugo
+				// writes to the data database itself, it makes an index, it
+				// drops the lines of the journal it has read. Only what the
+				// journal has not told yet is a change of the data.
+				select {
+				case asked <- struct{}{}:
+				default: // an update is asked for already
 				}
-				files = false
 			case err, open := <-watcher.Errors:
 				if !open {
 					return
@@ -96,17 +126,71 @@ func (c *command) dev() error {
 			}
 		}
 	}()
-	return c.listen(&server.Server{Pages: pages, Live: live})
+
+	// Development mode listens and tells status where from the start, so
+	// that status asks it rather than computing the site beside it. Until
+	// the first update ends, every request waits: the store may hold the
+	// site of another state of the project.
+	site := &server.Server{Pages: pages, Live: live}
+	defer c.equip(site)()
+	listener, err := net.Listen("tcp", c.addr)
+	if err != nil {
+		return err
+	}
+	id := rand.Text()
+	if err := c.note(listener.Addr(), id); err != nil {
+		listener.Close()
+		return err
+	}
+	defer c.forget(id)
+	ready := make(chan struct{})
+	answer := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-ready:
+		case <-r.Context().Done():
+			return
+		}
+		if r.URL.Path == statusPath {
+			s.serveStatus(w, r, id)
+			return
+		}
+		site.ServeHTTP(w, r)
+	})}
+	go func() {
+		<-ctx.Done()
+		answer.Close()
+	}()
+	served := make(chan error, 1)
+	go func() { served <- answer.Serve(listener) }()
+
+	first := make(chan struct{})
+	go func() {
+		s.update()
+		close(first)
+	}()
+	select {
+	case <-first:
+	case <-ctx.Done():
+		return nil
+	}
+	close(ready)
+	fmt.Fprintf(c.stdout, "the site is at http://%s\n", listener.Addr())
+	if err := <-served; ctx.Err() == nil {
+		return err
+	}
+	return nil
 }
 
-// moved tells whether the data database holds changes that the site does
-// not show yet.
-func (c *command) moved(held *data.DB) bool {
-	if held == nil {
-		return true
-	}
-	moved, err := held.Moved(c.position)
-	return moved || err != nil
+// locked is a writer that is written to by one goroutine at a time.
+type locked struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *locked) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // isData tells whether a file is the data database of the project, or one
@@ -124,22 +208,22 @@ func (c *command) isData(path string) bool {
 	return false
 }
 
-// writesTo tells whether the command itself writes to the file: its output
+// writes tells whether the command itself writes to a file: its output
 // may be sent to a file inside the project, and every build would then set
 // off the next one.
-func (c *command) writesTo(path string) bool {
-	changed, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	for _, output := range []io.Writer{c.stdout, c.stderr} {
-		if file, ok := output.(*os.File); ok {
-			if info, err := file.Stat(); err == nil && os.SameFile(changed, info) {
-				return true
-			}
+func (c *command) writes(file os.FileInfo) bool {
+	for _, output := range c.outputs {
+		if os.SameFile(file, output) {
+			return true
 		}
 	}
 	return false
+}
+
+// writesTo is writes for a file by its path.
+func (c *command) writesTo(path string) bool {
+	file, err := os.Stat(path)
+	return err == nil && c.writes(file)
 }
 
 // watch watches a folder and every folder inside it.

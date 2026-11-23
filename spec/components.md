@@ -128,10 +128,10 @@ For a product card, pass the product ID and let the card query the product. Upda
 After a full computation, such as `shugo build` or a code change, the build checks the reuse of shared components. It warns if a component produces at least 100 shared blocks and each block appears in fewer than 1.5 places on average.
 
 ```text
-warning: src/components/Price.svelte is kept apart as 9000 shared blocks, each shown in 1.0 places on average. …
+warning: src/components/Price.svelte: kept apart as 9000 shared blocks, each shown in 1.0 places on average. …
 ```
 
-This happens when nearly every page supplies a different value to `<Price value={n} />`. Storing each of those blocks separately adds a lookup to each page with little reuse. A component that receives a row object renders as part of its page. Layouts are excluded from this check because a URL-dependent layout intentionally uses a record per page.
+The warning stays in the [status](cli.md#status) until the whole site is computed again. This happens when nearly every page supplies a different value to `<Price value={n} />`. Storing each of those blocks separately adds a lookup to each page with little reuse. A component that receives a row object renders as part of its page. Layouts are excluded from this check because a URL-dependent layout intentionally uses a record per page.
 
 ### Recursive components
 

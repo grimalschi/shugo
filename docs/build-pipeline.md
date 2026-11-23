@@ -21,7 +21,7 @@ The current pipeline uses the [final change tracking implementation](change-trac
 
 | Stage | Runs in | Inputs | Outputs |
 | --- | --- | --- | --- |
-| 1. Compilation | Go and Svelte on Bun or Node | Project sources under `src/` | `_build/eval.mjs` for the complete JavaScript bundle, `_build/site.json` for the site skeleton, and `_build/assets/` for stylesheets and island browser modules |
+| 1. Compilation | Go and Svelte on Bun or Node | Project sources under `src/` | `_build/eval.mjs` for the complete JavaScript bundle, `_build/site.json` for the site skeleton, `_build/assets/` for stylesheets and island browser modules, and `_build/warnings.json` for the compiler's warnings |
 | 2. Evaluation | Bun or Node under Go's control | `eval.mjs`, project database, and database journal | Updates to `_build/store.db` and a report of the changes |
 | 3. Runtime | Go | `store.db`, `public/`, `assets/`, and any published search index | HTML on request or files for the pages that changed |
 

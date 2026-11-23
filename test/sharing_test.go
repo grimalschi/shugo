@@ -43,8 +43,14 @@ let { kind } = $props()
 	report := s.build()
 	// The price of every page is its own, the badge is one for all pages,
 	// and the layout reads the page: it is kept for every page by design.
-	if len(report.Warnings) != 1 || !strings.HasPrefix(report.Warnings[0], "src/components/Price.svelte is kept apart as 120 shared blocks, each shown in 1.0 places on average.") {
+	if len(report.Warnings) != 1 || !strings.HasPrefix(report.Warnings[0].Error(), "src/components/Price.svelte: kept apart as 120 shared blocks, each shown in 1.0 places on average.") {
 		t.Errorf("warnings: %q", report.Warnings)
+	}
+	// The warning is kept with the site: the status tells it until the
+	// whole site is computed again.
+	if told, _ := status(t, s.root); len(told.Warnings) != 1 || told.Warnings[0].File != "src/components/Price.svelte" ||
+		!strings.HasPrefix(told.Warnings[0].Message, "kept apart as 120 shared blocks") {
+		t.Errorf("the status: %+v", told.Warnings)
 	}
 	expect(t, s.page("/7"), "<nav>/7</nav><b>$70</b><i>new</i>")
 	// An update computes a part of the site, and weighs nothing.

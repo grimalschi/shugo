@@ -2,7 +2,7 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
-Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages.
+Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when `shugo status` began to tell how a site stands.
 
 ## 1. Data loading and expression are counted together, Go compares the result
 
@@ -186,6 +186,8 @@ Reset Chain`+page@.svelte` the City of London SvelteKit) postponed. Resolved 22 
 
 Report `build`, `update` and `export` can be obtained in JSON (`-json`). JS-runtime is selected as follows: `-runtime`, then `"runtime"` the City of London `shugo.json`, then BunIf it is installed, otherwise Node.
 
+*Since 23 November 2026, `shugo status` tells how the site stands, in words or in JSON, and `shugo dev` gives the same answer at `/_shugo/status` ([60](#60-shugo-status-how-made)).*
+
 ## 20. Storage
 
 **21 November 2026 Year Approved**, along with a strict failed update: the update that fell is considered completely failed. The driver of SQLite remains on the pure Go.
@@ -265,6 +267,8 @@ Export follows the previous one: in the folder, it leaves a list of which storag
 
 - `shugo dev` updates the site in the same way as `shugo update`: after changing the source code compiles and calculates everything, after changing the database - what the changed lines read, after changing other files - nothing. Previously, any changed file calculated the entire site anew.
 - The team refuses the option it does not use: `shugo export -check` is an error, not an option that was silently missed. `-runtime` is only taken by commands that execute the project code: `build`, `update`, `dev`.
+
+*Since 23 November 2026, `status` takes `-runtime` too: when no development mode runs, it updates the site itself ([60](#60-shugo-status-how-made)).*
 
 **Why not.** The agent who transmitted the option is waiting for action from it. Silence would hide the error.
 
@@ -586,3 +590,18 @@ Two components of the package are compiled for the page, the icon and the compon
 | `store.db` | 17.4 MB | 55.4 MB | 25.5 MB |
 
 The 8 MB the icon adds are its SVG in every card. With `setLucideProps({ size: 8 })` on a page, the card on that page is rendered in place, with the size from the context, as in Svelte. `TestContextIsSharedWhereThePlaceGivesNone` and `TestComponentsOfPackages` check both.
+
+## 60. `shugo status`: how made
+
+**Waiting for approval.** On 23 November 2026 the author of the project decided how editors and coding agents learn how a site stands. The page menu of the Creai editor needs every address of a site, those from `getStaticPaths` among them, with the file of each, and an error with its place rather than the last good site. For Astro, that list came from its internals, which break with its updates. The author turned down a command for every question and a status that grows with the site: one command, `shugo status`, tells what stops the site and what is worth knowing, flags add more to the same answer, `-pages` first, and `shugo dev` gives the same answer at `/_shugo/status`. Then: "let's do it". Details:
+
+- The answer is about the files and the data as they are when it is asked. Before answering, the process that keeps the site brings it up to date if anything has changed since its latest update began: a file, by its size and its time of change, or the data, by its journal and by its file: a database put in the place of the one held open, as one restored from a copy, is another one, whatever the journal of the old one says. Updates go one at a time, whether the watcher or a question asks for them. A file of up to a megabyte that changed within two seconds before it is looked at is compared by its content too, as git does: within one tick of the clock of the file system, a file keeps its time of change, and its size too if one character replaces another.
+- The compiled project is also checked against all its sources by their content, as `shugo update` does: packages and files linked from outside the project are sources too, and the watcher does not see them.
+- While an update fails with an error of the project, a mistake the compiler finds or a failure of the project's code, its error is the answer until a file or the data changes again; the update is not run again for every question. Any other failure, such as a runtime that ended or a store that another command holds, may pass, and the next question tries again.
+- What cannot be known is left out. While an error stops the site, the answer has no pages: the store holds the earlier site. The warnings of the compiler are kept with what it made, in `_build/warnings.json`, and those of the evaluation of the whole site in the store. Warnings have the fields of errors: `file`, `line`, `column`, `message`.
+- `-pages TEXT` lists the pages whose address contains the text: for each route, its file, how many there are, and the first 100 in order. A shop of 100,000 products floods neither the menu of an editor nor the context of an agent.
+- `shugo dev` writes its address, a random name and the folder of the project into `_build/dev.json` as soon as it listens, and removes the file when it is stopped. Until its first update ends, every request waits, pages too: a status asked meanwhile waits rather than computing the site beside it, and no page comes from the state the store held before. `shugo status` asks it only for the folder the note names, and takes the answer only from a server that gives that name in the `Shugo-Dev` header. With no development mode running, the command updates the site itself. Stopped by an interrupt or `SIGTERM`, development mode does not wait for an update under way.
+- An error of the project's code has `stack`, the places in the files of the project it went through, the innermost first, and `shugo build` and `shugo update` print errors as status does.
+- Found on the way: a failure in a file with brackets in its name, such as `[slug].svelte`, was placed in `%5Bslug%5D.svelte`, as the source map writes it, and its lines were not shown. The name is unescaped.
+
+**Why not.** Every answer needs the errors, since a list or a page may be incomplete because of one: every question is the status and something more, and a command for each question would repeat them. A command that computed the list on its own would run the code of the project beside development mode, race it for `_build/`, and not know that development mode is compiling at that moment. Creai kept a bridge of 161 lines to `virtual:astro:routes` and `callGetStaticPaths` of Astro 7, with its own time limits and a limit of 50,000 addresses; for Shugo, it asks `/_shugo/status?pages=`. Next.js 16 answers agents at `/_next/mcp` in a similar way, but its `get_routes` gives the patterns of the routes only. The cost: after a code change, development mode computes the whole site, and the answer waits for it, about 15 s for 100,000 products. With pages computed on request, as the [Live Reload](../docs/proposals/live-reload.md) proposal has it, the list would wait for compilation and `getStaticPaths` alone.

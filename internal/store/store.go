@@ -229,14 +229,15 @@ func (s *Store) reading() (*pooled, error) {
 
 // Names of what meta holds.
 const (
-	metaLayout  = "layout"  // how the tables are laid out
-	metaStore   = "store"   // which store this is: chosen at random when the tables are laid out
-	metaBuild   = "build"   // which compiled project the records belong to
-	metaSite    = "site"    // the skeleton of that project
-	metaVersion = "version" // grows with every update
-	metaOrigin  = "origin"  // the version from which the store knows every change: see Mark
-	metaTotals  = "totals"  // how many pages and shared blocks there are
-	metaData    = "data"    // which state of the data database the records were computed from
+	metaLayout   = "layout"   // how the tables are laid out
+	metaStore    = "store"    // which store this is: chosen at random when the tables are laid out
+	metaBuild    = "build"    // which compiled project the records belong to
+	metaSite     = "site"     // the skeleton of that project
+	metaVersion  = "version"  // grows with every update
+	metaOrigin   = "origin"   // the version from which the store knows every change: see Mark
+	metaTotals   = "totals"   // how many pages and shared blocks there are
+	metaData     = "data"     // which state of the data database the records were computed from
+	metaWarnings = "warnings" // what the latest computation of the whole site warned about, as JSON
 )
 
 // reader reads through one transaction, so everything it returns belongs to
@@ -325,6 +326,35 @@ func (r *reader) Shared(id int64) (data []byte, found bool, err error) {
 // page. It stops at the first error of visit.
 func (r *reader) Pages(visit func(path string, route int, record []byte) error) error {
 	return r.each("SELECT path, route, record FROM page", visit)
+}
+
+// Paths calls visit with the address and the route of every page whose
+// address contains text, in the order of the addresses. It stops at the
+// first error of visit.
+func (r *reader) Paths(text string, visit func(path string, route int) error) error {
+	rows, err := r.query("SELECT path, route FROM page WHERE ? = '' OR instr(path, ?) > 0 ORDER BY path", text, text)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		var route int
+		if err := rows.Scan(&path, &route); err != nil {
+			return err
+		}
+		if err := visit(path, route); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// Warnings returns what the latest computation of the whole site warned
+// about, as JSON: nothing before the first one.
+func (r *reader) Warnings() ([]byte, error) {
+	warnings, _, err := r.blob(r.meta, metaWarnings)
+	return warnings, err
 }
 
 // Changes calls visit with every page whose HTML may have changed after
@@ -894,6 +924,13 @@ func (u *Update) ClearRecords() error {
 }
 
 const put = "INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value"
+
+// SetWarnings keeps what a computation of the whole site warned about, as
+// JSON, until the next one.
+func (u *Update) SetWarnings(warnings []byte) error {
+	_, err := u.write.Exec(put, metaWarnings, warnings)
+	return err
+}
 
 // SetTotals keeps how much the store holds.
 func (u *Update) SetTotals(t Totals) error {

@@ -2,6 +2,7 @@ package evaluate
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/record"
 	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/route"
@@ -582,6 +584,15 @@ func (k *keeper) finish() error {
 		if err := k.weighSharing(); err != nil {
 			return err
 		}
+		// They hold until the whole site is computed again: an update of a
+		// part of it weighs nothing.
+		warned, err := json.Marshal(r.Warnings)
+		if err != nil {
+			return err
+		}
+		if err := k.update.SetWarnings(warned); err != nil {
+			return err
+		}
 	}
 	if err := k.rendered(); err != nil {
 		return err
@@ -634,10 +645,10 @@ func (k *keeper) weighSharing() error {
 	for _, template := range slices.Sorted(maps.Keys(uses)) {
 		u := uses[template]
 		if average := float64(u.users) / float64(u.blocks); u.blocks >= sharedMany && average < sharedApart {
-			k.report.Warnings = append(k.report.Warnings, fmt.Sprintf("%s is kept apart as %d shared blocks, each shown in %.1f places on average. "+
+			k.report.Warnings = append(k.report.Warnings, &compile.Error{Path: template, Message: fmt.Sprintf("kept apart as %d shared blocks, each shown in %.1f places on average. "+
 				"A component is kept apart once for every set of its props when it reads nothing of the page and gets plain values; "+
 				"here the sets hardly repeat, so that gains nothing and costs every page that shows it a lookup. "+
-				"Give it an object instead, such as the row it shows, and it is computed as a part of the page", template, u.blocks, average))
+				"Give it an object instead, such as the row it shows, and it is computed as a part of the page", u.blocks, average)})
 		}
 	}
 	return nil
