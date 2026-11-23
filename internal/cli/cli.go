@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -236,6 +238,11 @@ func (c *command) noted(report *evaluate.Report) {
 // the data has changed. If the project itself has changed since it was
 // compiled, it is compiled again first.
 func (c *command) update() error {
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := c.sync(); err != nil {
 		return err
 	}
@@ -245,6 +252,47 @@ func (c *command) update() error {
 	}
 	defer st.Close()
 	return c.renew(st)
+}
+
+// lock holds the project for one update: an update that starts while
+// another runs waits for it to end. SQLite keeps the lock, on a file of its
+// own in _build/, so it is the same on every system, and it goes away with
+// the process that holds it, however that ends.
+func (c *command) lock() (func(), error) {
+	if err := os.MkdirAll(c.project.Path(project.Output), 0o755); err != nil {
+		return nil, err
+	}
+	path := c.project.Path(project.Output, "update.lock")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(0)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+		fmt.Fprintln(c.stderr, "another update of the project is running: waiting for it to end")
+		// An update of a large site can take minutes; an hour is past any.
+		if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout = 3600000"); err != nil {
+			conn.Close()
+			db.Close()
+			return nil, err
+		}
+		if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+			conn.Close()
+			db.Close()
+			return nil, fmt.Errorf("waiting for another update of the project: %w", err)
+		}
+	}
+	return func() {
+		conn.ExecContext(ctx, "ROLLBACK")
+		conn.Close()
+		db.Close()
+	}, nil
 }
 
 // sync calls the tables of src/data/ and writes their rows into the data

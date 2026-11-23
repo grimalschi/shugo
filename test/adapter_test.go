@@ -1,6 +1,7 @@
 package test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grimalschi/shugo/internal/adapter"
 	"github.com/grimalschi/shugo/internal/evaluate"
@@ -264,5 +266,49 @@ func TestAdapterMistakes(t *testing.T) {
 	plain.store.Close()
 	if _, errs, status := shugo(t, "update", "-since", "last", plain.root); status == 0 || !strings.Contains(errs, "the project has none") {
 		t.Errorf("-since without src/data/: %d %s", status, errs)
+	}
+}
+
+// An update that starts while another runs waits for it to end.
+func TestUpdateWaitsForAnother(t *testing.T) {
+	s := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
+	s.store.Close()
+	if _, errs, status := shugo(t, "update", s.root); status != 0 {
+		t.Fatal(errs)
+	}
+	// The lock is held as a running update holds it.
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "update.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() {
+		_, errs, _ := shugo(t, "update", s.root)
+		done <- errs
+	}()
+	select {
+	case errs := <-done:
+		t.Fatalf("the update did not wait: %s", errs)
+	case <-time.After(300 * time.Millisecond):
+	}
+	conn.ExecContext(ctx, "ROLLBACK")
+	conn.Close()
+	select {
+	case errs := <-done:
+		if !strings.Contains(errs, "another update of the project is running: waiting for it to end") {
+			t.Errorf("the update said: %s", errs)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the update did not go on once the other ended")
 	}
 }
