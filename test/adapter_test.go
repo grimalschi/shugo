@@ -1,0 +1,268 @@
+package test
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/grimalschi/shugo/internal/adapter"
+	"github.com/grimalschi/shugo/internal/evaluate"
+)
+
+// A small source for the tables of the tests: a JSON file of items, each
+// with the moment it changed, and the items deleted since, which the source
+// tells of as rows with deleted_at.
+const adapterProject = `
+-- shugo.json --
+{ "data": "data/site.db" }
+-- source/items.json --
+{
+  "items": [
+    { "id": "a", "title": "Apple", "price": 3, "updated_at": "2026-11-20T10:00:00.000Z" },
+    { "id": "b", "title": "Bread", "price": 2, "updated_at": "2026-11-20T10:00:00.000Z" },
+    { "id": "c", "title": "Cheese", "price": 9, "updated_at": "2026-11-20T10:00:00.000Z" }
+  ],
+  "deleted": []
+}
+-- src/lib/source.ts --
+import { readFileSync } from "node:fs"
+
+export function source(): { items: any[]; deleted: { id: string; at: string }[] } {
+  return JSON.parse(readFileSync("source/items.json", "utf8"))
+}
+-- src/data/items.ts --
+import { source } from "@/lib/source"
+
+export async function all() {
+  return source().items
+}
+
+export async function since(moment: Date) {
+  const { items, deleted } = source()
+  const after = (at: string) => Date.parse(at) > moment.getTime()
+  return [
+    ...items.filter((item) => after(item.updated_at)),
+    ...deleted.filter((one) => after(one.at)).map((one) => ({ id: one.id, deleted_at: one.at })),
+  ]
+}
+-- src/data/settings.ts --
+export function all() {
+  return [{ id: 1, name: "Corner shop", open: true }]
+}
+-- src/pages/index.svelte --
+<script>
+  import { query } from "shugo"
+  const shop = query("settings").get(1)
+  const items = query("items").order("title").all()
+</script>
+<h1>{shop.name}</h1>
+<ul>{#each items as item}<li>{item.title}</li>{/each}</ul>
+-- src/pages/items/[id].svelte --
+<script module>
+  import { query, page } from "shugo"
+  export function getStaticPaths() {
+    return query("items").select("id").all().map(({ id }) => ({ params: { id } }))
+  }
+</script>
+<script>
+  const item = query("items").get(page.params.id)
+</script>
+<p>{item.title}: {item.price}</p>
+`
+
+// writeSource replaces the items of the source and the deletions it tells of.
+func writeSource(s *site, items []map[string]any, deleted []map[string]any) {
+	s.t.Helper()
+	if deleted == nil {
+		deleted = []map[string]any{}
+	}
+	text, err := json.MarshalIndent(map[string]any{"items": items, "deleted": deleted}, "", "  ")
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.write("-- source/items.json --\n" + string(text))
+}
+
+// syncReport reads the report of an update with -json, with what the tables
+// of src/data/ gave.
+func syncReport(t *testing.T, out string) (*evaluate.Report, *adapter.Report) {
+	t.Helper()
+	var report struct {
+		*evaluate.Report
+		Sync *adapter.Report `json:"sync"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return report.Report, report.Sync
+}
+
+func TestAdapter(t *testing.T) {
+	s := newSite(t, adapterProject)
+	s.store.Close()
+	item := func(id, title string, price int, at string) map[string]any {
+		return map[string]any{"id": id, "title": title, "price": price, "updated_at": at}
+	}
+	export := func() {
+		t.Helper()
+		if out, errs, status := shugo(t, "export", s.root); status != 0 {
+			t.Fatalf("export: %s %s", out, errs)
+		}
+	}
+
+	// The first update calls all() of every table and builds the site.
+	out, errs, status := shugo(t, "update", "-json", s.root)
+	if status != 0 {
+		t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+	}
+	report, synced := syncReport(t, out)
+	if report.Pages.Added != 4 || len(synced.Tables) != 2 || synced.Tables[0].Called != "all()" || synced.Tables[0].Added != 3 || synced.Tables[1].Added != 1 {
+		t.Fatalf("first update: %+v %+v", report.Pages, synced)
+	}
+	export()
+	if html := s.read("_build/dist/index.html"); !strings.Contains(html, "Corner shop") || !strings.Contains(html, "<li>Cheese</li>") {
+		t.Errorf("index: %s", html)
+	}
+
+	// Nothing changed: since() gives nothing new, all() of settings the same.
+	out, _, _ = shugo(t, "update", "-json", "-since", "last", s.root)
+	report, synced = syncReport(t, out)
+	if !strings.HasPrefix(synced.Tables[0].Called, "since(2026-11-20T09:59:00") || synced.Tables[1].Called != "all()" || report.Computed.Pages != 0 {
+		t.Errorf("nothing changed: %+v %+v", report.Computed, synced)
+	}
+
+	// A price changes: since() gives the item, and its page is computed.
+	writeSource(s, []map[string]any{
+		item("a", "Apple", 3, "2026-11-20T10:00:00.000Z"),
+		item("b", "Bread", 4, "2026-11-21T08:00:00.000Z"),
+		item("c", "Cheese", 9, "2026-11-20T10:00:00.000Z"),
+	}, nil)
+	out, _, _ = shugo(t, "update", "-json", "-since", "last", s.root)
+	report, synced = syncReport(t, out)
+	if synced.Tables[0].Rows != 3 || synced.Tables[0].Changed != 1 || report.Pages.Changed != 1 || report.Computed.Pages != 1 {
+		t.Errorf("a price: %+v %+v %+v", report.Pages, report.Computed, synced.Tables[0])
+	}
+	export()
+	if html := s.read("_build/dist/items/b.html"); html != "<p>Bread: 4</p>" {
+		t.Errorf("the page of b: %s", html)
+	}
+
+	// The moment is the latest updated_at, less a minute; -table chooses.
+	writeSource(s, []map[string]any{
+		item("a", "Apple", 3, "2026-11-20T10:00:00.000Z"),
+		item("b", "Bread", 5, "2026-11-22T08:00:00.000Z"),
+		item("c", "Cheese", 9, "2026-11-20T10:00:00.000Z"),
+	}, nil)
+	out, _, _ = shugo(t, "update", "-json", "-since", "last", "-table", "items", s.root)
+	_, synced = syncReport(t, out)
+	if len(synced.Tables) != 1 || synced.Tables[0].Called != "since(2026-11-21T07:59:00.000Z)" || synced.Tables[0].Rows != 1 || synced.Tables[0].Changed != 1 {
+		t.Errorf("-since last -table items: %+v", synced.Tables)
+	}
+
+	// A deletion the source tells of: a row with deleted_at.
+	writeSource(s, []map[string]any{
+		item("a", "Apple", 3, "2026-11-20T10:00:00.000Z"),
+		item("b", "Bread", 5, "2026-11-22T08:00:00.000Z"),
+	}, []map[string]any{{"id": "c", "at": "2026-11-22T09:00:00.000Z"}})
+	out, _, _ = shugo(t, "update", "-json", "-since", "last", s.root)
+	report, synced = syncReport(t, out)
+	if synced.Tables[0].Deleted != 1 || synced.Tables[0].Removed != 1 || report.Pages.Removed != 1 {
+		t.Errorf("a deletion: %+v %+v", report.Pages, synced.Tables[0])
+	}
+
+	// A deletion it does not tell of goes with the next all().
+	writeSource(s, []map[string]any{item("a", "Apple", 3, "2026-11-20T10:00:00.000Z")}, nil)
+	out, _, _ = shugo(t, "update", "-json", "-since", "last", s.root)
+	if report, _ = syncReport(t, out); report.Pages.Removed != 0 {
+		t.Errorf("a silent deletion with -since: %+v", report.Pages)
+	}
+	out, _, _ = shugo(t, "update", "-json", s.root)
+	report, synced = syncReport(t, out)
+	if synced.Tables[0].Called != "all()" || synced.Tables[0].Removed != 1 || report.Pages.Removed != 1 {
+		t.Errorf("a silent deletion with all(): %+v %+v", report.Pages, synced.Tables[0])
+	}
+
+	// A moment given as it is, in seconds of Unix time.
+	out, _, _ = shugo(t, "update", "-json", "-since", "1795435200", s.root)
+	if _, synced = syncReport(t, out); synced.Tables[0].Called != "since(2026-11-23T12:00:00.000Z)" {
+		t.Errorf("-since in seconds: %+v", synced.Tables[0])
+	}
+
+	// build and dev do not touch the sources: build computes from the database.
+	writeSource(s, []map[string]any{item("a", "Avocado", 3, "2026-11-23T10:00:00.000Z")}, nil)
+	if _, errs, status := shugo(t, "build", s.root); status != 0 || strings.Contains(errs, "data from") {
+		t.Errorf("build: %d %s", status, errs)
+	}
+	export()
+	if html := s.read("_build/dist/items/a.html"); html != "<p>Apple: 3</p>" {
+		t.Errorf("build read the source: %s", html)
+	}
+
+	// A file gone takes its table with it, at an update of every table.
+	if err := os.Remove(filepath.Join(s.root, "src", "data", "settings.ts")); err != nil {
+		t.Fatal(err)
+	}
+	s.write("-- src/pages/index.svelte --\n<h1>Shop</h1>")
+	if _, errs, status := shugo(t, "update", s.root); status != 0 || !strings.Contains(errs, "settings: its file is gone, and so is the table") {
+		t.Errorf("a file gone: %d %s", status, errs)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "data", "site.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var tables int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'settings'").Scan(&tables); err != nil || tables != 0 {
+		t.Errorf("the table of a file gone: %d %v", tables, err)
+	}
+}
+
+func TestAdapterMistakes(t *testing.T) {
+	s := newSite(t, adapterProject)
+	s.store.Close()
+	mistake := func(want string, arguments ...string) {
+		t.Helper()
+		out, errs, status := shugo(t, append([]string{"update"}, append(arguments, s.root)...)...)
+		if status == 0 || !strings.Contains(errs, want) {
+			t.Errorf("shugo update %v: %d\n%s\n%s", arguments, status, out, errs)
+		}
+	}
+	mistake("-table nope: there is no src/data/nope.ts; the tables are items, settings", "-table", "nope")
+	mistake("-since yesterday: say last", "-since", "yesterday")
+
+	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
+	mistake("src/data/settings.ts exports sinse: a table exports all() and since(moment) only")
+	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function since() { return [] }")
+	mistake("src/data/settings.ts has since(), so every row it gives has updated_at; the row 1 has none")
+	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1, open: true }, { id: 2, open: \"yes\" }] }")
+	mistake("src/data/settings.ts: open is a boolean in one row and a string in the row 2")
+	s.write("-- src/data/settings.ts --\nexport function all() { return [{ name: \"no id\" }] }")
+	mistake("src/data/settings.ts: a row has no id")
+	s.write("-- src/data/settings.ts --\nexport function all() { return [{ id: 1, name: \"Shop\" }] }")
+
+	// A source that answers with almost nothing does not empty a table.
+	var many []map[string]any
+	for i := range 30 {
+		many = append(many, map[string]any{"id": fmt.Sprintf("i%d", i), "title": "Item", "price": i, "updated_at": "2026-11-20T10:00:00.000Z"})
+	}
+	writeSource(s, many, nil)
+	if out, errs, status := shugo(t, "update", s.root); status != 0 {
+		t.Fatalf("update: %s %s", out, errs)
+	}
+	writeSource(s, many[:2], nil)
+	mistake("all() of src/data/items.ts would remove 28 of its 30 rows")
+	if out, errs, status := shugo(t, "update", "-allow-removal", s.root); status != 0 {
+		t.Errorf("-allow-removal: %s %s", out, errs)
+	}
+
+	// Without src/data/, -since and -table have nothing to choose.
+	plain := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
+	plain.store.Close()
+	if _, errs, status := shugo(t, "update", "-since", "last", plain.root); status == 0 || !strings.Contains(errs, "the project has none") {
+		t.Errorf("-since without src/data/: %d %s", status, errs)
+	}
+}

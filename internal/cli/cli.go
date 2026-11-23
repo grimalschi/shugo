@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grimalschi/shugo/internal/adapter"
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/evaluate"
 	"github.com/grimalschi/shugo/internal/project"
@@ -25,10 +26,11 @@ import (
 const usage = `shugo builds a static site and shows it.
 
   shugo build  [folder]   compile the project and compute every page
-  shugo update [folder]   bring the site up to date: after a change of the data,
-                          only what read a changed row is computed; after a
-                          change of the project, it is compiled again and
-                          every page is computed
+  shugo update [folder]   bring the site up to date: first the tables of
+                          src/data/ give their rows, all of them; then, after
+                          a change of the data, only what read a changed row
+                          is computed; after a change of the project, it is
+                          compiled again and every page is computed
   shugo serve  [folder]   show the site, building every page on request
   shugo export [folder]   write the site as files for any web server; after the
                           first time, only what has changed since
@@ -42,6 +44,12 @@ The folder is the project; without it, the current one. Options:
   -check         with update: compute every page, whatever has changed, and
                  tell which pages came out different although no row of the
                  data database that they read has changed
+  -since WHEN    with update: the tables of src/data/ that have since() give
+                 only what changed: since the last update with "last", or
+                 since a moment, 2026-11-23T12:00:00Z or seconds of Unix time
+  -table NAMES   with update: only these tables of src/data/, by commas or
+                 by repeating the option
+  -allow-removal with update: let all() of a table remove most of its rows
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
@@ -54,7 +62,7 @@ const Store = "store.db"
 // options are the options every command takes.
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
-	"update": {"json", "check", "runtime"},
+	"update": {"json", "check", "runtime", "since", "table", "allow-removal"},
 	"serve":  {"addr"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
@@ -75,6 +83,9 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
+	flags.StringVar(&c.since, "since", "", "")
+	flags.Var(&c.tables, "table", "")
+	flags.BoolVar(&c.allowRemoval, "allow-removal", false, "")
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	// The folder may stand before or after the options.
 	var rest []string
@@ -135,6 +146,34 @@ type command struct {
 	position       int64 // of the journal of the data database, at the latest build or update
 	addr, out      string
 	runtime        string
+	// What update syncs of src/data/, and what came of it.
+	since        string
+	tables       tableList
+	allowRemoval bool
+	synced       *adapter.Report
+}
+
+// plural writes a count with its noun.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// tableList is what -table says: names by commas, and the option may be
+// given more than once.
+type tableList []string
+
+func (l *tableList) String() string { return strings.Join(*l, ",") }
+
+func (l *tableList) Set(value string) error {
+	for _, name := range strings.Split(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			*l = append(*l, name)
+		}
+	}
+	return nil
 }
 
 // open opens the store of the project.
@@ -192,15 +231,51 @@ func (c *command) noted(report *evaluate.Report) {
 	}
 }
 
-// update computes the pages of a compiled project again. If the project
-// itself has changed since it was compiled, it is compiled again first.
+// update brings the site up to date. The tables of src/data/ give their
+// rows first; then the pages of a compiled project are computed again where
+// the data has changed. If the project itself has changed since it was
+// compiled, it is compiled again first.
 func (c *command) update() error {
+	if err := c.sync(); err != nil {
+		return err
+	}
 	st, err := c.open()
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	return c.renew(st)
+}
+
+// sync calls the tables of src/data/ and writes their rows into the data
+// database. A project without src/data/ has nothing to sync.
+func (c *command) sync() error {
+	if c.since != "" {
+		if _, err := adapter.ParseSince(c.since); err != nil {
+			return err
+		}
+	}
+	report, err := adapter.Sync(c.project, adapter.Options{Since: c.since, Tables: c.tables, AllowRemoval: c.allowRemoval, Log: c.stderr})
+	if err != nil || report == nil {
+		return err
+	}
+	c.synced = report
+	fmt.Fprintf(c.stderr, "data from %s/ in %.0f ms\n", adapter.Folder, report.Time)
+	for _, t := range report.Tables {
+		got := plural(t.Rows, "row")
+		if t.Deleted > 0 {
+			got += fmt.Sprintf(", %d deleted", t.Deleted)
+		}
+		did := "nothing changed"
+		if t.Added+t.Changed+t.Removed > 0 {
+			did = fmt.Sprintf("%d added, %d changed, %d removed", t.Added, t.Changed, t.Removed)
+		}
+		fmt.Fprintf(c.stderr, "  %s %s: %s; %s\n", t.Name, t.Called, got, did)
+	}
+	for _, name := range report.Dropped {
+		fmt.Fprintf(c.stderr, "  %s: its file is gone, and so is the table\n", name)
+	}
+	return nil
 }
 
 func (c *command) renew(st *store.Store) error {
@@ -238,6 +313,13 @@ func (c *command) print(report any, words func() string) error {
 	if c.json {
 		encoder := json.NewEncoder(c.stdout)
 		encoder.SetIndent("", "  ")
+		if computed, ok := report.(*evaluate.Report); ok && c.synced != nil {
+			// What the tables of src/data/ gave comes along with the update.
+			return encoder.Encode(struct {
+				*evaluate.Report
+				Sync *adapter.Report `json:"sync"`
+			}{computed, c.synced})
+		}
 		return encoder.Encode(report)
 	}
 	_, err := fmt.Fprintln(c.stdout, words())
