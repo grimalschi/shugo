@@ -1,5 +1,5 @@
 // The badges of the products, in order.
-import { changed, live } from "./_shop"
+import { changed, live } from "./db"
 
 const select = "SELECT id, product, text, position, updated_at, deleted_at FROM badges"
 

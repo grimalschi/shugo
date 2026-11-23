@@ -1,5 +1,5 @@
 // The products bought together with a product, in order.
-import { changed, live } from "./_shop"
+import { changed, live } from "./db"
 
 const select = "SELECT id, product, other, position, updated_at, deleted_at FROM related"
 

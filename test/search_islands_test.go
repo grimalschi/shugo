@@ -58,7 +58,7 @@ func (r searchResponse) ids() []string {
 func TestSearchIslands(t *testing.T) {
 	demo := filepath.Join("..", "examples", "search")
 	s := openSite(t, t.TempDir())
-	for _, folder := range []string{"src", "data", "source"} {
+	for _, folder := range []string{"src", "data"} {
 		if err := os.CopyFS(filepath.Join(s.root, folder), os.DirFS(filepath.Join(demo, folder))); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestSearchIslands(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.root, "shugo.json"), settings, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The tables of data/ read their files in source/.
+	// The tables of data/ read the JSON files beside them.
 	sync := func(tables ...string) {
 		t.Helper()
 		if _, err := adapter.Sync(s.project(), adapter.Options{Tables: tables}); err != nil {
@@ -188,15 +188,15 @@ func TestSearchIslands(t *testing.T) {
 		t.Fatalf("unregistered binding status: %d", status)
 	}
 
-	exported, err := os.ReadFile(filepath.Join(s.root, "source", "products.json"))
+	exported, err := os.ReadFile(filepath.Join(s.root, "data", "products.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	changed := strings.Replace(string(exported), `"title": "Salt Cup", "category": "ceramics", "price": 120`, `"title": "Salt Mug", "category": "ceramics", "price": 110`, 1)
 	if changed == string(exported) {
-		t.Fatal("source/products.json no longer holds the Salt Cup")
+		t.Fatal("data/products.json no longer holds the Salt Cup")
 	}
-	s.write("-- source/products.json --\n" + changed)
+	s.write("-- data/products.json --\n" + changed)
 	sync("products")
 	api(products.Endpoint, onlyCup, "p1")
 	if report := s.update(); report.Computed.Pages != 1 || report.Pages.Changed != 1 || report.SearchIndexes != 1 {

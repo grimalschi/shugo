@@ -2,7 +2,7 @@
 
 A shop with a configurable number of products, a page for each product, category listings of 24 products per page, a header with navigation and a featured product, and recommendations.
 
-The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's own system and its programs. Every row there keeps `updated_at`, and a deleted row stays with `deleted_at`. The site takes the data through the [data adapter](../../docs/proposals/data-adapter.md): every file of `data/` is a table, its `all()` gives all the rows and its `since(moment)` the rows changed after the moment. `shugo update` calls them and writes what differs into the data database of the site, `_build/data.db`, which only Shugo writes.
+The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's own system and its programs. Every row there keeps `updated_at`, and a deleted row stays with `deleted_at`. The site takes the data through the [data adapter](../../docs/proposals/data-adapter.md): every `*.table.ts` file of `data/` is a table, its `all()` gives all the rows and its `since(moment)` the rows changed after the moment. `shugo update` calls them and writes what differs into the data database of the site, `_build/data.db`, which only Shugo writes.
 
 Pages read that database with `query` from `shugo`, and each row records which columns were read. The benchmark checks that a change in the shop reevaluates only the readers of the changed columns in the changed rows. Export writes only pages whose HTML changed. See [how it works](../../README.md#how-it-works) and the [change tracking design](../../docs/change-tracking.md).
 
@@ -30,8 +30,8 @@ Only the list of product URLs specifies columns. Each page depends on the column
 | File | What it shows |
 | --- | --- |
 | `shop/generate.mjs` | The shop's own database: tables with separate ordering columns, `updated_at` and `deleted_at` on every row, and triggers that move `updated_at` on a change and turn `DELETE` into a mark of deletion. |
-| `data/*.ts` | A table of the site for every file. `shop.ts` and `categories.ts` give all their rows every time; `products.ts`, `variants.ts`, `reviews.ts`, `badges.ts` and `related.ts` also give the rows changed after a moment. `variants.ts` keys the variants by their SKU. |
-| `data/_shop.ts` | Code the tables share: it reads the shop's database, on Bun or Node. Its name starts with `_`, so it is not a table. |
+| `data/*.table.ts` | A table of the site for every file. `shop.table.ts` and `categories.table.ts` give all their rows every time; `products`, `variants`, `reviews`, `badges` and `related` also give the rows changed after a moment. `variants.table.ts` keys the variants by their SKU. |
+| `data/db.ts` | Code the tables share: it reads the shop's database, on Bun or Node. Its name does not end with `.table.ts`, so it is not a table. |
 | `src/site.html` | Shell for every page, with `<html lang="en">`, `<head>`, `<body>`, and the `%shugo.head%` and `%shugo.body%` placeholders. `src/pages/+layout.svelte` starts with the header. |
 | `src/components/Header.svelte` | Shared block with no parameters. It reads its own configuration, navigation, and category counts. |
 | `src/components/ProductCard.svelte` | Shared block that takes a product ID and reads the product. The template calls `finalPrice(item)`, so the card depends on the `price` and `discount` fields that the function reads. |

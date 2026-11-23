@@ -233,7 +233,7 @@ func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, erro
 		}
 	}
 	if len(keys) != 1 || keys[0] != "id" {
-		return c, fmt.Errorf("the table %s of the data database is not keyed by id alone, so it was not made by %s/%s.ts: remove it, or name the file otherwise", name, Folder, name)
+		return c, fmt.Errorf("the table %s of the data database is not keyed by id alone, so it was not made by the table %s of %s/: remove it, or name the table otherwise", name, name, Folder)
 	}
 	has := func(list []column, name string) bool {
 		return slices.ContainsFunc(list, func(col column) bool { return col.name == name })
@@ -264,7 +264,7 @@ func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, erro
 			return c, err
 		}
 		if gone > 10 && gone*2 > total && !allowRemoval {
-			return c, fmt.Errorf("all() of %s/%s.ts would remove %d of its %d rows: a source that answered with nothing is likelier than one that lost them. If it did lose them, update again with -allow-removal", Folder, name, gone, total)
+			return c, fmt.Errorf("all() of the table %s would remove %d of its %d rows: a source that answered with nothing is likelier than one that lost them. If it did lose them, update again with -allow-removal", name, gone, total)
 		}
 		result, err := tx.Exec("DELETE FROM " + target + " WHERE " + missing)
 		if err != nil {

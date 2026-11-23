@@ -1,5 +1,5 @@
 // The products: every update with -since asks only for those changed.
-import { changed, live } from "./_shop"
+import { changed, live } from "./db"
 
 const select = "SELECT id, slug, title, price, discount, discount_until, available, arrival, description, category, note, position, updated_at, deleted_at FROM products"
 

@@ -93,7 +93,7 @@ for (const table of plan.tables) {
   const module = await import(pathToFileURL(table.module).href);
   if (typeof module.all !== "function") throw new Error(`data/${table.file} exports no function all(): a table gives all its rows with it`);
   const stray = Object.keys(module).filter((name) => name !== "all" && name !== "since");
-  if (stray.length > 0) throw new Error(`data/${table.file} exports ${stray.join(", ")}: a table exports all() and since(moment) only; code to share goes into a file of data/ whose name starts with _`);
+  if (stray.length > 0) throw new Error(`data/${table.file} exports ${stray.join(", ")}: a table exports all() and since(moment) only; code to share goes into another module of data/`);
   if (module.since !== undefined && typeof module.since !== "function") throw new Error(`data/${table.file} exports since, but not as a function`);
   const incremental = typeof module.since === "function";
   const since = incremental && table.since ? new Date(table.since) : null;

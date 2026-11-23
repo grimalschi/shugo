@@ -1,10 +1,11 @@
 // Package adapter brings the data of a project's sources into its data
-// database. Every file of data/, the folder beside src/, is a table named
-// after the file: its all() gives all the rows of the table, and its
-// since(moment), when it has one, the rows changed after the moment. A file
-// or folder whose name starts with _ holds code the tables share. The files
-// run in Bun or Node, as the code of the pages does, but in a process of
-// their own, where they may wait for the network. They never open the database: Go writes what they
+// database. Every file of data/, the folder beside src/, whose name ends
+// with .table.ts is a table named after it: its all() gives all the rows of
+// the table, and its since(moment), when it has one, the rows changed after
+// the moment. Everything else in data/ is the tables' own: the code they
+// share, the files they read. The tables run in Bun or Node, as the code of
+// the pages does, but in a process of their own, where they may wait for
+// the network. They never open the database: Go writes what they
 // return, in one transaction, and the journal of the database tells the
 // update that follows what has changed.
 package adapter
@@ -46,48 +47,56 @@ var runner string
 // that committed late, from being missed.
 const margin = time.Minute
 
-// Table is a file of data/.
+// Table is a file of data/ whose name ends with .table.ts or .table.js.
 type Table struct {
-	Name string // the name of the table: the name of the file without its extension
-	File string // the name of the file in data/
+	Name string // the name of the table: the name of the file without .table.ts
+	File string // the path of the file in data/, with /
 }
 
 var tableName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 
-// Tables lists the tables of a project: the .ts and .js files of data/,
-// sorted by name. A file or folder whose name starts with _ is code the
-// tables share; another folder is a mistake, since a table is a file. A
-// project without the folder has none.
+// Tables lists the tables of a project, sorted by name: the files of data/,
+// at any depth, whose names end with .table.ts or .table.js. Everything
+// else there is the tables' own: the code they share, the files they read.
+// A project without the folder has none.
 func Tables(p *project.Project) ([]Table, error) {
-	entries, err := os.ReadDir(p.Path(filepath.FromSlash(Folder)))
-	if errors.Is(err, fs.ErrNotExist) {
+	root := p.Path(filepath.FromSlash(Folder))
+	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
-	} else if err != nil {
-		return nil, err
 	}
 	var tables []Table
 	seen := map[string]string{}
-	for _, entry := range entries {
-		file := entry.Name()
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
 		if entry.IsDir() {
-			if !strings.HasPrefix(file, "_") && !strings.HasPrefix(file, ".") {
-				return nil, fmt.Errorf("%s/%s/: a table is a file of %s/, not a folder; code the tables share goes into a file or a folder whose name starts with _", Folder, file, Folder)
+			if path != root && (entry.Name() == "node_modules" || strings.HasPrefix(entry.Name(), ".")) {
+				return filepath.SkipDir
 			}
-			continue
+			return nil
 		}
-		if !project.IsTable(file) {
-			continue
+		name := project.TableName(entry.Name())
+		if name == "" {
+			return nil
 		}
-		extension := filepath.Ext(file)
-		name := strings.TrimSuffix(file, extension)
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		file := filepath.ToSlash(rel)
 		if !tableName.MatchString(name) || strings.HasPrefix(name, "_shugo") {
-			return nil, fmt.Errorf("%s/%s: a table is named by its file, and %q cannot name one: use letters, digits and _, starting with a letter; code the tables share goes into a file whose name starts with _", Folder, file, name)
+			return fmt.Errorf("%s/%s: a table is named by its file, and %q cannot name one: use letters, digits and _, starting with a letter", Folder, file, name)
 		}
 		if other, twice := seen[name]; twice {
-			return nil, fmt.Errorf("%s/%s and %s/%s are both the table %s: keep one", Folder, other, Folder, file, name)
+			return fmt.Errorf("%s/%s and %s/%s are both the table %s: a table has one file", Folder, other, Folder, file, name)
 		}
 		seen[name] = file
 		tables = append(tables, Table{Name: name, File: file})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	slices.SortFunc(tables, func(a, b Table) int { return strings.Compare(a.Name, b.Name) })
 	return tables, nil
@@ -171,7 +180,7 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 				for _, t := range tables {
 					names = append(names, t.Name)
 				}
-				return nil, fmt.Errorf("-table %s: there is no %s/%s.ts; the tables are %s", name, Folder, name, strings.Join(names, ", "))
+				return nil, fmt.Errorf("-table %s: there is no table %s, no %s%s.ts in %s/; the tables are %s", name, name, name, project.TableSuffix, Folder, strings.Join(names, ", "))
 			}
 			if !slices.Contains(chosen, tables[at]) {
 				chosen = append(chosen, tables[at])
@@ -247,7 +256,7 @@ func bundle(p *project.Project, tables []Table, dir string) (map[string]string, 
 	var entries []api.EntryPoint
 	modules := map[string]string{}
 	for _, t := range tables {
-		entries = append(entries, api.EntryPoint{InputPath: p.Path(filepath.FromSlash(Folder), t.File), OutputPath: t.Name})
+		entries = append(entries, api.EntryPoint{InputPath: p.Path(filepath.FromSlash(Folder), filepath.FromSlash(t.File)), OutputPath: t.Name})
 		modules[t.Name] = filepath.Join(dir, t.Name+".mjs")
 	}
 	result := api.Build(api.BuildOptions{

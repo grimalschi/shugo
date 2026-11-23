@@ -20,7 +20,7 @@ const (
 	Pages    = "src/pages"     // the pages and their layouts
 	Shell    = "src/site.html" // the document every page stands in
 	Public   = "public"        // files that go to the site as they are
-	Tables   = "data"          // the tables of the data database, a file for each, beside the site
+	Tables   = "data"          // the tables of the data database, *.table.ts, with their code and files, beside the site
 	Output   = "_build"        // everything the framework writes
 	// Database is where the data database of a project with tables lies,
 	// unless shugo.json names another: Shugo's own, as the store is.
@@ -31,6 +31,7 @@ const (
 const (
 	TemplateExtension = ".svelte"        // a page, a layout or a component
 	IslandSuffix      = ".island.svelte" // a component that also runs in the browser
+	TableSuffix       = ".table"         // before .ts or .js: a table of data/
 	legacyExtension   = ".shugo"         // what templates ended with before 22 November 2026
 )
 
@@ -144,28 +145,32 @@ func (p *Project) Data() string {
 	return ""
 }
 
-// HasTables tells whether data/ holds a table: a .ts or .js file whose
-// name starts with neither _ nor a dot.
+// HasTables tells whether data/ holds a table, at any depth.
 func (p *Project) HasTables() bool {
-	entries, err := os.ReadDir(p.Path(Tables))
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if IsTable(entry.Name()) && !entry.IsDir() {
-			return true
+	found := false
+	filepath.WalkDir(p.Path(Tables), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || found {
+			return filepath.SkipAll
 		}
-	}
-	return false
+		if entry.IsDir() && path != p.Path(Tables) && (entry.Name() == "node_modules" || strings.HasPrefix(entry.Name(), ".")) {
+			return filepath.SkipDir
+		}
+		found = !entry.IsDir() && TableName(entry.Name()) != ""
+		return nil
+	})
+	return found
 }
 
-// IsTable tells whether a file of data/ is a table, by its name: code that
-// the tables share starts with _, and declarations of types are no tables.
-func IsTable(name string) bool {
-	if strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".d.ts") {
-		return false
+// TableName tells which table a file of data/ is, by its name: products for
+// products.table.ts or products.table.js. Any other file is none: code the
+// tables share, the files they read.
+func TableName(file string) string {
+	for _, extension := range []string{".ts", ".js"} {
+		if name, ok := strings.CutSuffix(file, TableSuffix+extension); ok && !strings.HasPrefix(file, ".") {
+			return name
+		}
 	}
-	return strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".js")
+	return ""
 }
 
 // Templates returns the sorted regular .svelte files in src/. Islands enter

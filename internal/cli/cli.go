@@ -28,11 +28,11 @@ import (
 const usage = `shugo builds a static site and shows it.
 
   shugo build  [folder]   compile the project and compute every page
-  shugo update [folder]   bring the site up to date: first the tables of
-                          data/ give their rows, all of them; then, after
-                          a change of the data, only what read a changed row
-                          is computed; after a change of the project, it is
-                          compiled again and every page is computed
+  shugo update [folder]   bring the site up to date: first the tables of data/,
+                          its *.table.ts files, give their rows; then only what
+                          read a changed row is computed, and after a change of
+                          the project, it is compiled again and every page is
+                          computed
   shugo serve  [folder]   show the site, building every page on request
   shugo export [folder]   write the site as files for any web server; after the
                           first time, only what has changed since

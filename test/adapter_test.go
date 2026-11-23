@@ -15,11 +15,12 @@ import (
 	"github.com/grimalschi/shugo/internal/evaluate"
 )
 
-// A small source for the tables of the tests: a JSON file of items, each
-// with the moment it changed, and the items deleted since, which the source
-// tells of as rows with deleted_at.
+// A small source for the tables of the tests: a JSON file of items beside
+// its table, each with the moment it changed, and the items deleted since,
+// which the source tells of as rows with deleted_at. The table imports it:
+// an update bundles the tables anew, so it reads the file as it is then.
 const adapterProject = `
--- source/items.json --
+-- data/items.json --
 {
   "items": [
     { "id": "a", "title": "Apple", "price": 3, "updated_at": "2026-11-20T10:00:00.000Z" },
@@ -28,28 +29,26 @@ const adapterProject = `
   ],
   "deleted": []
 }
--- data/_source.ts --
-import { readFileSync } from "node:fs"
-
-export function source(): { items: any[]; deleted: { id: string; at: string }[] } {
-  return JSON.parse(readFileSync("source/items.json", "utf8"))
-}
--- data/items.ts --
-import { source } from "./_source"
+-- data/after.ts --
+// Not a table: code the tables share.
+export const after = (moment: Date) => (at: string) => Date.parse(at) > moment.getTime()
+-- data/items.table.ts --
+import source from "./items.json"
+import { after as since_ } from "./after"
 
 export async function all() {
-  return source().items
+  return source.items
 }
 
 export async function since(moment: Date) {
-  const { items, deleted } = source()
-  const after = (at: string) => Date.parse(at) > moment.getTime()
+  const { items, deleted } = source as { items: any[]; deleted: { id: string; at: string }[] }
+  const after = since_(moment)
   return [
     ...items.filter((item) => after(item.updated_at)),
     ...deleted.filter((one) => after(one.at)).map((one) => ({ id: one.id, deleted_at: one.at })),
   ]
 }
--- data/settings.ts --
+-- data/shop/settings.table.ts --
 export function all() {
   return [{ id: 1, name: "Corner shop", open: true }]
 }
@@ -84,7 +83,7 @@ func writeSource(s *site, items []map[string]any, deleted []map[string]any) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	s.write("-- source/items.json --\n" + string(text))
+	s.write("-- data/items.json --\n" + string(text))
 }
 
 // syncReport reads the report of an update with -json, with what the tables
@@ -203,7 +202,7 @@ func TestAdapter(t *testing.T) {
 	}
 
 	// A file gone takes its table with it, at an update of every table.
-	if err := os.Remove(filepath.Join(s.root, "data", "settings.ts")); err != nil {
+	if err := os.Remove(filepath.Join(s.root, "data", "shop", "settings.table.ts")); err != nil {
 		t.Fatal(err)
 	}
 	s.write("-- src/pages/index.svelte --\n<h1>Shop</h1>")
@@ -232,28 +231,29 @@ func TestAdapterMistakes(t *testing.T) {
 			t.Errorf("shugo update %v: %d\n%s\n%s", arguments, status, out, errs)
 		}
 	}
-	mistake("-table nope: there is no data/nope.ts; the tables are items, settings", "-table", "nope")
+	mistake("-table nope: there is no table nope, no nope.table.ts in data/; the tables are items, settings", "-table", "nope")
 	mistake("-since yesterday: say last", "-since", "yesterday")
 
-	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
-	mistake("data/settings.ts exports sinse: a table exports all() and since(moment) only")
-	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1 }] }\nexport function since() { return [] }")
-	mistake("data/settings.ts has since(), so every row it gives has updated_at; the row 1 has none")
-	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1, open: true }, { id: 2, open: \"yes\" }] }")
-	mistake("data/settings.ts: open is a boolean in one row and a string in the row 2")
-	s.write("-- data/settings.ts --\nexport function all() { return [{ name: \"no id\" }] }")
-	mistake("data/settings.ts: a row has no id")
-	s.write("-- data/settings.ts --\nexport function all() { return [{ id: 1, name: \"Shop\" }] }")
+	settings := "-- data/shop/settings.table.ts --\n"
+	s.write(settings + "export function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
+	mistake("data/shop/settings.table.ts exports sinse: a table exports all() and since(moment) only")
+	s.write(settings + "export function all() { return [{ id: 1 }] }\nexport function since() { return [] }")
+	mistake("data/shop/settings.table.ts has since(), so every row it gives has updated_at; the row 1 has none")
+	s.write(settings + "export function all() { return [{ id: 1, open: true }, { id: 2, open: \"yes\" }] }")
+	mistake("data/shop/settings.table.ts: open is a boolean in one row and a string in the row 2")
+	s.write(settings + "export function all() { return [{ name: \"no id\" }] }")
+	mistake("data/shop/settings.table.ts: a row has no id")
+	s.write(settings + "export function all() { return [{ id: 1, name: \"Shop\" }] }")
 
-	// A table is a file of data/; a folder there holds shared code only when
-	// its name starts with _, as a file of shared code does.
-	s.write("-- data/nested/more.ts --\nexport function all() { return [] }")
-	mistake("data/nested/: a table is a file of data/, not a folder")
-	if err := os.RemoveAll(filepath.Join(s.root, "data", "nested")); err != nil {
+	// A table is a file whose name ends with .table.ts, wherever it lies in
+	// data/; any other module there is code the tables share. Two files of
+	// one table are a mistake.
+	mistake("-table after: there is no table after", "-table", "after")
+	s.write("-- data/more/items.table.ts --\nexport function all() { return [] }")
+	mistake("data/items.table.ts and data/more/items.table.ts are both the table items: a table has one file")
+	if err := os.RemoveAll(filepath.Join(s.root, "data", "more")); err != nil {
 		t.Fatal(err)
 	}
-	s.write("-- data/_shared/helper.ts --\nexport const one = 1")
-	mistake("-table _source: there is no data/_source.ts; the tables are items, settings", "-table", "_source")
 
 	// A source that answers with almost nothing does not empty a table.
 	var many []map[string]any
@@ -265,7 +265,7 @@ func TestAdapterMistakes(t *testing.T) {
 		t.Fatalf("update: %s %s", out, errs)
 	}
 	writeSource(s, many[:2], nil)
-	mistake("all() of data/items.ts would remove 28 of its 30 rows")
+	mistake("all() of the table items would remove 28 of its 30 rows")
 	if out, errs, status := shugo(t, "update", "-allow-removal", s.root); status != 0 {
 		t.Errorf("-allow-removal: %s %s", out, errs)
 	}
