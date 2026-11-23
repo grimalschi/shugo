@@ -41,7 +41,9 @@ type searchValue struct {
 	dirty   bool
 }
 
-func prepareSearch(p *project.Project, u *store.Update, source *data.DB, changes []data.Change, whole bool) (*searchPreparation, error) {
+// prepareSearch decides which searches need their index again. changed
+// tells, for every table, which of its columns changed in some row.
+func prepareSearch(p *project.Project, u *store.Update, source *data.DB, changed map[*data.Table][]bool, whole bool) (*searchPreparation, error) {
 	ids, err := u.SearchIDs()
 	if err != nil {
 		return nil, err
@@ -54,10 +56,6 @@ func prepareSearch(p *project.Project, u *store.Update, source *data.DB, changes
 		return s, nil
 	}
 
-	changed := map[string][]data.Change{}
-	for _, change := range changes {
-		changed[change.Table.Name] = append(changed[change.Table.Name], change)
-	}
 	// Resolve all bindings before rebuilding so two bindings of one index
 	// use the same decision and the same source snapshot.
 	stale := map[string]bool{}
@@ -84,7 +82,7 @@ func prepareSearch(p *project.Project, u *store.Update, source *data.DB, changes
 		if table == nil {
 			return nil, fmt.Errorf("search table %q is absent from the data journal", def.Table)
 		}
-		stale[def.IndexID] = !searchSnapshotExists(s.dir, binding.Snapshot) || searchAffected(def, table, changed[table.Name])
+		stale[def.IndexID] = !searchSnapshotExists(s.dir, binding.Snapshot) || searchAffected(def, table, changed[table])
 	}
 	for _, id := range ids {
 		old := s.bindings[id]
@@ -117,8 +115,11 @@ func searchSnapshotExists(dir, name string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-func searchAffected(def search.Definition, table *data.Table, changes []data.Change) bool {
-	if len(changes) == 0 {
+// searchAffected tells whether a change of the table reaches the index of
+// a search: changed tells which columns of the table changed in some row,
+// nothing if none did.
+func searchAffected(def search.Definition, table *data.Table, changed []bool) bool {
+	if changed == nil {
 		return false
 	}
 	columns := []int{table.Key}
@@ -133,11 +134,9 @@ func searchAffected(def search.Definition, table *data.Table, changes []data.Cha
 		}
 		columns = append(columns, i)
 	}
-	for _, change := range changes {
-		for _, i := range columns {
-			if change.Differs(i) {
-				return true
-			}
+	for _, i := range columns {
+		if changed[i] {
+			return true
 		}
 	}
 	return false

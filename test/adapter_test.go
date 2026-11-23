@@ -328,3 +328,116 @@ func TestUpdateWaitsForAnother(t *testing.T) {
 		t.Fatal("the update did not go on once the other ended")
 	}
 }
+
+// Tables that give their rows one at a time, as a source gives them page by
+// page: an async generator, a generator, a promise of rows to come.
+const streamProject = `
+-- data/stream.table.ts --
+// The rows come a page at a time; the last page brings a field the others
+// did not have.
+const at = (day: number) => ` + "`2026-11-${day}T10:00:00.000Z`" + `
+async function* pages() {
+  for (let page = 0; page < 3; page++) {
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    yield { id: page * 2, name: "Row " + page * 2, updated_at: at(20) }
+    yield { id: page * 2 + 1, name: "Row " + (page * 2 + 1), updated_at: at(20), ...(page === 2 ? { note: "late" } : {}) }
+  }
+}
+export const all = () => pages()
+export async function* since(moment: Date) {
+  yield { id: 1, name: "One", updated_at: at(21) }
+  yield { id: 4, deleted_at: at(21) }
+}
+-- data/walk.table.ts --
+// A generator, as iterate() of SQLite is.
+export function* all() {
+  yield { id: "x", n: 1 }
+  yield { id: "y", n: 2 }
+}
+-- data/later.table.ts --
+export async function all() {
+  return (async function* () {
+    yield { id: 1, title: "Later" }
+  })()
+}
+-- src/pages/index.svelte --
+<script>
+  import { query } from "shugo"
+  const rows = query("stream").order("id").all()
+  const walked = query("walk").count()
+  const later = query("later").get(1)
+</script>
+<ul>{#each rows as row}<li>{row.name}{row.note ? ", " + row.note : ""}</li>{/each}</ul>
+<p>{walked} {later.title}</p>
+`
+
+func TestAdapterStreams(t *testing.T) {
+	for _, runtime := range []string{"bun", "node"} {
+		t.Run(runtime, func(t *testing.T) {
+			s := newSite(t, streamProject+"-- shugo.json --\n{ \"runtime\": \""+runtime+"\" }\n")
+			s.store.Close()
+			table := func(synced *adapter.Report, name string) adapter.TableReport {
+				t.Helper()
+				for _, one := range synced.Tables {
+					if one.Name == name {
+						return one
+					}
+				}
+				t.Fatalf("no table %s in %+v", name, synced)
+				return adapter.TableReport{}
+			}
+			index := func() string {
+				t.Helper()
+				if out, errs, status := shugo(t, "export", s.root); status != 0 {
+					t.Fatalf("export: %s %s", out, errs)
+				}
+				return s.read("_build/dist/index.html")
+			}
+
+			out, errs, status := shugo(t, "update", "-json", s.root)
+			if status != 0 {
+				t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+			}
+			_, synced := syncReport(t, out)
+			if stream, walk, later := table(synced, "stream"), table(synced, "walk"), table(synced, "later"); stream.Rows != 6 || stream.Added != 6 || walk.Added != 2 || later.Added != 1 {
+				t.Errorf("first update: %+v", synced.Tables)
+			}
+			html := index()
+			for _, want := range []string{"<li>Row 0</li>", "<li>Row 4</li>", "<li>Row 5, late</li>", "<p>2 Later</p>"} {
+				if !strings.Contains(html, want) {
+					t.Errorf("no %s in %s", want, html)
+				}
+			}
+
+			// since() yields a change and a deletion.
+			out, _, _ = shugo(t, "update", "-json", "-since", "last", "-table", "stream", s.root)
+			_, synced = syncReport(t, out)
+			if stream := table(synced, "stream"); stream.Rows != 1 || stream.Deleted != 1 || stream.Changed != 1 || stream.Removed != 1 {
+				t.Errorf("since: %+v", stream)
+			}
+			if html := index(); !strings.Contains(html, "<li>One</li>") || strings.Contains(html, "Row 4") {
+				t.Errorf("after since: %s", html)
+			}
+
+			// What goes wrong in the middle of a stream stops the update, and
+			// the data stays as it was.
+			mistake := func(code, want string) {
+				t.Helper()
+				s.write("-- data/walk.table.ts --\n" + code)
+				out, errs, status := shugo(t, "update", s.root)
+				if status == 0 || !strings.Contains(errs, want) {
+					t.Errorf("%s: %d\n%s\n%s", code, status, out, errs)
+				}
+			}
+			mistake("export function* all() { yield { id: 1 }; yield { id: 1 } }", "data/walk.table.ts: two rows have the id 1")
+			mistake("export async function* all() { yield { id: 1 }; yield { id: 1, deleted_at: new Date() } }", "data/walk.table.ts: two rows have the id 1")
+			mistake("export async function* all() { yield { id: 1, n: 1 }; yield { id: 2, n: \"two\" } }", "data/walk.table.ts: n is a number in one row and a string in the row 2")
+			mistake("export function all() { return 5 }", "data/walk.table.ts: all() returned number, not rows")
+			mistake("export function all() { return [1, 2].map(async (id) => ({ id })) }", "data/walk.table.ts: all() gave a promise, not a row")
+			mistake("export async function* all() { yield { id: \"x\", n: 7 }; throw new Error(\"the source went away\") }", "the source went away")
+			if html := index(); !strings.Contains(html, "<p>2 Later</p>") {
+				t.Errorf("the data after the mistakes: %s", html)
+			}
+		})
+	}
+}

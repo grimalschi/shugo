@@ -230,14 +230,13 @@ func (k *keeper) known() ([]byte, error) {
 	return json.Marshal(told)
 }
 
-// reached finds the readers of rows that have changed: the pages, the
+// reached adds to readers those of rows that have changed: the pages, the
 // shared blocks and the lists of pages to compute again.
 //
 // A row reaches a reading if it holds, or held, the values of the reading
 // in the columns the reading found rows by, and if it was added, removed, or
 // changed in a column that matters to the reading.
-func (s *shapes) reached(changes []data.Change) (map[string]struct{}, error) {
-	readers := map[string]struct{}{}
+func (s *shapes) reached(changes []data.Change, readers map[string]struct{}) error {
 	for i := range changes {
 		c := &changes[i]
 		var changed uint64
@@ -256,12 +255,12 @@ func (s *shapes) reached(changes []data.Change) (map[string]struct{}, error) {
 					continue
 				}
 				if err := s.update.Readers(one.id, key, func(reader string) { readers[reader] = struct{}{} }); err != nil {
-					return nil, err
+					return err
 				}
 			}
 		}
 	}
-	return readers, nil
+	return nil
 }
 
 // key writes the values a row holds in the columns of the shape. A row that
