@@ -54,7 +54,7 @@ export async function categories() {
   return items.map((c) => ({ id: c.id, title: c.title, position: c.position }))
 }
 
-// Incremental: since is undefined unless the sync is run with -since.
+// Incremental: since is undefined unless shugo update is run with -since.
 export async function products(since?: Date) {
   const items = await cms("/api/products?with_deleted=1" + (since ? `&updated_after=${since.toISOString()}` : ""))
   return items.map((p) => ({
@@ -70,7 +70,7 @@ export async function products(since?: Date) {
 }
 ```
 
-`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page. Several sources are several functions in the same file. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
+`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page. `updated_at` and `deleted_at` are a `Date` or text in ISO 8601, as the source gives them. Several sources are several functions in the same file. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
 
 A page reads the tables as before:
 
@@ -122,7 +122,9 @@ One run, then it exits:
 3. Applies the staging database in one transaction, together with the new `since` of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
 4. Computes again what read a changed column, as `shugo update` always has.
 
-A failure at any step leaves the data, `since` and the site as they were, and the next update asks the same again.
+A failure in the first three steps leaves the data, `since` and the site as they were, and the next update asks the same again. A failure in the fourth, such as an error in a template, leaves the new data in the database and the site as it was; the next update computes what is left, since the journal keeps the changes until an update has dealt with them.
+
+When `src/data.ts` changes, Shugo forgets the moments it remembers, and the next `-since last` loads every table whole: rows synced before may lack a field the new code gives.
 
 A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo update -allow-removal` removes them.
 
@@ -194,4 +196,4 @@ It is worth returning to this when you need a library that has only an asynchron
 - A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
 - Images from the source: a function downloads them into the project along with the data ([Images](images.md)).
 - Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
-- How `shugo update` syncs inside, and the stop on a mass removal, above, wait for the decision of the author.
+- How `shugo update` syncs inside, the forgetting of the remembered moments after a change of `src/data.ts`, and the stop on a mass removal, above, wait for the decision of the author.
