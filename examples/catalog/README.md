@@ -31,7 +31,7 @@ Only the list of product URLs specifies columns. Each page depends on the column
 | --- | --- |
 | `shop/generate.mjs` | The shop's own database: tables with separate ordering columns, `updated_at` and `deleted_at` on every row, and triggers that move `updated_at` on a change and turn `DELETE` into a mark of deletion. |
 | `data/*.table.ts` | A table of the site for every file. `shop.table.ts` and `categories.table.ts` give all their rows every time; `products`, `variants`, `reviews`, `badges` and `related` also give the rows changed after a moment. `variants.table.ts` keys the variants by their SKU. |
-| `data/db.ts` | Code the tables share: it reads the shop's database, on Bun or Node, a row at a time with `iterate()`, so the 400,000 related rows at 100,000 products never lie in memory together. Its name does not end with `.table.ts`, so it is not a table. |
+| `data/db.ts` | Code the tables share: it reads the shop's database, on Bun or Node. The other examples return lists; here the rows come one at a time, with `iterate()`, so the 400,000 related rows at 100,000 products never lie in memory together. Its name does not end with `.table.ts`, so it is not a table. |
 | `src/site.html` | Shell for every page, with `<html lang="en">`, `<head>`, `<body>`, and the `%shugo.head%` and `%shugo.body%` placeholders. `src/pages/+layout.svelte` starts with the header. |
 | `src/components/Header.svelte` | Shared block with no parameters. It reads its own configuration, navigation, and category counts. |
 | `src/components/ProductCard.svelte` | Shared block that takes a product ID and reads the product. The template calls `finalPrice(item)`, so the card depends on the `price` and `discount` fields that the function reads. |

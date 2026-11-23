@@ -2,6 +2,10 @@
 
 How `shugo update` brings the data of a project's sources into its data database: `_build/data.db`, or the database `shugo.json` names with `database`. [Data loading](../spec/data-loading.md#data-from-sources-data) says how to use it, and the [proposal](proposals/data-adapter.md#decisions) holds the decisions of 23 November 2026 and what is still to do.
 
+## Decisions
+
+- **A list, or rows one at a time.** A table returns its rows as a list, which is enough for most tables, or gives them one at a time when it is too large to hold. `shugo update` writes every row as it comes and reads the journal a batch at a time, so an update of any size takes the memory of a few rows: [Memory](#memory). Accepted by the author of the project on 23 November 2026, once a gigabyte was measured.
+
 ## Implemented, pending approval
 
 ### Stages
@@ -59,7 +63,7 @@ With `-json`, the report of the update carries the same under `sync`: the time, 
 
 ### Memory
 
-An update of any size takes the memory of a few rows, not of its tables:
+*Accepted by the author of the project on 23 November 2026.* An update of any size takes the memory of a few rows, not of its tables:
 
 - The JavaScript side holds one row at a time, and the table holds what it has read of its source: a list lies in memory whole, while rows a table yields one at a time are written as they come.
 - The staging database is a file, and the apply is SQL that SQLite runs over the two files.

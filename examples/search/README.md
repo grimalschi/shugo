@@ -4,7 +4,7 @@ One Svelte island serves both products and articles. The products page uses colu
 
 The `/counters` page contains two islands that use no search. Each has its own state, and the page loads the island module once. [Counter](src/components/Counter.island.svelte) · [Page](src/pages/counters.svelte) · [How islands work](../../docs/islands.md)
 
-The data comes from the shop's own exports: two JSON files in [data/](data) that people or other programs write, each beside the table that reads it, `products.table.ts` and `articles.table.ts`. That is the [data adapter](../../docs/proposals/data-adapter.md): every `*.table.ts` file of `data/` is a table, and its `all()` gives the rows. `shugo update` calls them, writes what differs into the data database, and computes what read it.
+The data comes from the shop's own exports: two JSON files in [data/](data) that people or other programs write, each beside the table that reads it, `products.table.ts` and `articles.table.ts`. That is the [data adapter](../../docs/proposals/data-adapter.md): every `*.table.ts` file of `data/` is a table, and its `all()` gives the rows, here as a list, which is enough for tables of this size. `shugo update` calls them, writes what differs into the data database, and computes what read it.
 
 Run the example from the repository root. Shugo takes Svelte from the repository's `node_modules`, so run `bun install` there once.
 
