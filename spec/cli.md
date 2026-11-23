@@ -109,6 +109,12 @@ Warnings are printed on one line during compilation and the build continues.
 warning: src/pages/about.svelte:3:1: `<img>` element should have an alt attribute https://svelte.dev/e/a11y_missing_attribute
 ```
 
+Shugo's own warnings have no link. One example is a feature that works only in the browser on a static page. See [Browser-only features](templates.md#browser-only-features).
+
+```text
+warning: src/pages/index.svelte:7:9: onclick does nothing on a static page: the page is rendered once, on the server, and Svelte leaves the handler out of its HTML; make the part that needs the browser an .island.svelte component
+```
+
 Evaluation errors name the page and point back to the project source.
 
 ```text

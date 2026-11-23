@@ -97,10 +97,20 @@ func Build(p *project.Project) (*Result, error) {
 	if site.Origin == "" {
 		site.Origin = "http://localhost"
 	}
+	// What works only in a browser does nothing in a file a page shows. A
+	// file an island shows too, by any chain of imports, is left alone: it
+	// works there. The bundles of the islands list the files of their graphs.
+	inIslands := map[string]bool{}
+	if islands != nil {
+		for _, file := range islands.files {
+			inIslands[file] = true
+		}
+	}
 	var warnings []string
 	for i, path := range paths {
 		site.Files = append(site.Files, skeleton.File{Path: path, Shared: bundled.shared[path], Contextual: bundled.contextual[path]})
-		warnings = append(warnings, b.units[i].warnings()...)
+		static := bundled.shown[path] && !inIslands[path]
+		warnings = append(warnings, b.units[i].warnings(static)...)
 	}
 	for _, path := range b.modules {
 		site.Files = append(site.Files, skeleton.File{Path: path})
@@ -533,9 +543,13 @@ type bundled struct {
 	files      []string        // the files of the project that went into the bundle
 	shared     map[string]bool // which files can be computed once for all pages
 	contextual map[string]bool // which can, where the place gives them no context
-	styles     []style         // the style sheets in the order they apply
-	warnings   []string
-	search     bool
+	// shown are the modules that the pages and their layouts import, by any
+	// chain of imports: the templates among them are shown on static pages.
+	// An island ends a chain, since what it imports is bundled apart.
+	shown    map[string]bool
+	styles   []style // the style sheets in the order they apply
+	warnings []string
+	search   bool
 }
 
 // bundle links the modules of all files, the code they import and the
@@ -559,13 +573,16 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 	}
 	var entry strings.Builder
 	entry.WriteString("import { run } from \"shugo:runtime\";\n")
-	var table []string
+	var table, pages []string
 	files := append(slices.Clip(b.paths), b.modules...)
 	for _, first := range []bool{true, false} {
 		for id, path := range files {
 			if routed[id] == first {
 				fmt.Fprintf(&entry, "import * as $%d from %s;\n", id, quote("./"+path))
 				table = append(table, fmt.Sprintf("[%d, $%d]", id, id))
+				if first {
+					pages = append(pages, path)
+				}
 			}
 		}
 	}
@@ -720,7 +737,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			out.warnings = append(out.warnings, b.diagnoseAll([]api.Message{message}).Error())
 		}
 	}
-	if err := b.graph(result.Metafile, out, compiled); err != nil {
+	if err := b.graph(result.Metafile, pages, out, compiled); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -969,11 +986,13 @@ const svelteServer = "shugo:svelte-server"
 const compiledSuffix = "?svelte"
 
 // graph reads from the bundler which module imports which. It gives the
-// order of style sheets and tells which files can be computed once for all
+// order of style sheets, tells which files can be computed once for all
 // pages: those that do not depend on the page themselves and import nothing
-// that does. compiled are the files of packages Svelte compiled: the others
-// it compiles were left out of the bundle, and are no sources of it.
-func (b *builder) graph(metafile string, out *bundled, compiled map[string]bool) error {
+// that does, and which ones the pages show. pages are the files of the
+// pages, of their layouts and of the modules among them; compiled are the
+// files of packages Svelte compiled: the others it compiles were left out
+// of the bundle, and are no sources of it.
+func (b *builder) graph(metafile string, pages []string, out *bundled, compiled map[string]bool) error {
 	var meta struct {
 		Inputs map[string]struct {
 			Imports []struct {
@@ -1004,6 +1023,24 @@ func (b *builder) graph(metafile string, out *bundled, compiled map[string]bool)
 		}
 	}
 	sort.Strings(names)
+
+	// The entry imports every file, so that any of them can be computed: a
+	// file is shown when a page leads to it. The code of an island imports
+	// the islands' own bundle, which holds the modules of their graphs.
+	out.shown = map[string]bool{}
+	var show func(name string)
+	show = func(name string) {
+		if out.shown[name] {
+			return
+		}
+		out.shown[name] = true
+		for _, imported := range meta.Inputs[name].Imports {
+			show(imported.Path)
+		}
+	}
+	for _, page := range pages {
+		show(page)
+	}
 
 	// A file that depends on the page passes that on to all that import it,
 	// and so does a file that depends on the place a component stands at.

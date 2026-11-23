@@ -2,8 +2,10 @@ package svelte
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -132,6 +134,87 @@ func TestWarnings(t *testing.T) {
 	}
 	if len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0].Text, "`<img>` element should have an alt attribute") {
 		t.Errorf("warnings: %+v", got.Warnings)
+	}
+}
+
+// What works only in a browser is found where it stands, by its rule; what
+// works on a server too is not. Every rule of browserOnly in compile.mjs has
+// its cases here.
+func TestBrowserOnly(t *testing.T) {
+	c := compiler(t)
+	for _, test := range []struct {
+		source string
+		want   []string // line:column code
+	}{
+		{`<button onclick={() => {}}>x</button>`, []string{"1:9 static_event_handler"}},
+		{`<button onclick="{() => {}}">x</button>`, []string{"1:9 static_event_handler"}},
+		{`<button on:click={() => {}}>x</button>`, []string{"1:9 static_event_handler"}},
+		{`<svelte:body on:mouseenter={() => {}} />`, []string{"1:14 static_event_handler"}},
+		{`<svelte:window onkeydown={() => {}} />`, []string{"1:16 static_event_handler"}},
+		{`<svelte:element this={"p"} role="note" onmouseenter={() => {}}>x</svelte:element>`, []string{"1:40 static_event_handler"}},
+		{"<script>\n  let open = $state(false)\n</script>\n<p>{open}</p>", []string{"2:14 static_state"}},
+		{`<script>let rows = $state.raw([])</script>{rows}`, []string{"1:20 static_state"}},
+		{`<script>class Box { n = $state(0) }</script>`, []string{"1:25 static_state"}},
+		{`<script module>let shared = $state(0)</script>`, []string{"1:29 static_state"}},
+		{`<script>$effect(() => {}); $effect.pre(() => {}); const stop = $effect.root(() => {})</script>`, []string{"1:9 static_effect", "1:28 static_effect", "1:64 static_effect"}},
+		{`<script>import { onMount } from "svelte"; onMount(() => {})</script>`, []string{"1:43 static_mount"}},
+		{`<script>import { onMount as ready } from "svelte"; ready(() => {})</script>`, []string{"1:52 static_mount"}},
+		{`<script>import * as svelte from "svelte"; svelte.onMount(() => {})</script>`, []string{"1:43 static_mount"}},
+		{`<script module>import { onMount } from "svelte"</script><script>onMount(() => {})</script>`, []string{"1:65 static_mount"}},
+		{`<script>let name = ""</script><input bind:value={name}>`, []string{"1:38 static_binding"}},
+		{`<script>let open = false</script><details bind:open>x</details>`, []string{"1:43 static_binding"}},
+		{`<script>let el</script><div bind:this={el}></div>`, []string{"1:29 static_binding"}},
+		{`<script>import Card from "./Card.svelte"; let card</script><Card bind:this={card} />`, []string{"1:66 static_binding"}},
+		{`<script>let y = 0</script><svelte:window bind:scrollY={y} />`, []string{"1:42 static_binding"}},
+		{`<script>function tip(node) {}</script><p use:tip>x</p>`, []string{"1:42 static_action"}},
+		{`<script>import { fade } from "svelte/transition"</script><p transition:fade>x</p><b in:fade>y</b><i out:fade>z</i>`, []string{"1:61 static_transition", "1:85 static_transition", "1:101 static_transition"}},
+		{`<script>import { flip } from "svelte/animate"</script>{#each [1] as n (n)}<p animate:flip>{n}</p>{/each}`, []string{"1:78 static_transition"}},
+		{`<p {@attach (node) => {}}>x</p>`, []string{"1:4 static_attachment"}},
+		{`<script>import { innerWidth } from "svelte/reactivity/window"</script>{innerWidth.current}`, []string{"1:9 static_window"}},
+		// What a server does too.
+		{`<script>let { value = $bindable(), items } = $props(); const count = $derived(items.length)</script>{count}`, nil},
+		{`<script>import { onDestroy, tick } from "svelte"; onDestroy(() => {}); tick()</script>`, nil},
+		{`<script>import Card from "./Card.svelte"; let value = ""</script><Card bind:value onclick={() => {}} />`, nil},
+		{`<svelte:boundary onerror={() => {}}><p>x</p></svelte:boundary>`, nil},
+		{`<script>function onMount(f) {}; onMount(() => {})</script>`, nil},
+		{`<p class:on={true} style:color="red" title="on">x</p>`, nil},
+		{`<script>import Counter from "./Counter.island.svelte"</script><Counter start={1} />`, nil},
+		{`<script lang="ts">import type { innerWidth } from "svelte/reactivity/window"</script>`, nil},
+		{`<script lang="ts">import type { onMount } from "svelte"; import { type tick } from "svelte"; onMount(() => {}); tick()</script>`, nil},
+		// $state is a store, as Svelte reads it, where the file declares
+		// state otherwise than by a rune, or takes it from $props().
+		{`<script>import { writable } from "svelte/store"; const state = writable(() => 1); const x = $state()</script>{x}`, nil},
+		{`<script>import { writable } from "svelte/store"; const effect = writable(() => {}); $effect()</script>`, nil},
+		{`<script>let { state } = $props(); const x = $state(1)</script>{x}`, nil},
+		{`<script>const state = $state({ n: 0 })</script>{state.n}`, []string{"1:23 static_state"}},
+		{"<div>\n  <script>document.body.addEventListener('click', () => {})</script>\n</div>", nil},
+	} {
+		got, err := c.Compile("src/pages/index.svelte", test.source)
+		if err != nil {
+			t.Errorf("compile %s: %v", test.source, err)
+			continue
+		}
+		var found []string
+		for _, m := range got.BrowserOnly {
+			found = append(found, fmt.Sprintf("%d:%d %s", m.Line, m.Column, m.Code))
+		}
+		if !slices.Equal(found, test.want) {
+			t.Errorf("%s:\n got %q\nwant %q", test.source, found, test.want)
+		}
+	}
+
+	// A message says what does nothing, why, and where it works.
+	got, err := c.Compile("src/pages/index.svelte", `<script>let n = $state(0)</script><button onclick={() => n++}>{n}</button>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{
+		"$state does nothing on a static page: the page is rendered once, on the server, and nothing on it changes, so $state(x) is just x; write the value itself, or make the part that needs the browser an .island.svelte component",
+		"onclick does nothing on a static page: the page is rendered once, on the server, and Svelte leaves the handler out of its HTML; make the part that needs the browser an .island.svelte component",
+	} {
+		if len(got.BrowserOnly) != 2 || got.BrowserOnly[i].Text != want {
+			t.Errorf("messages: %+v", got.BrowserOnly)
+		}
 	}
 }
 

@@ -2,7 +2,7 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
-Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages.
+Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser.
 
 ## 1. Data loading and expression are counted together, Go compares the result
 
@@ -323,6 +323,8 @@ The analysis of the usual templates is translated into the official parser Svelt
 
 The *As it was before this day:* parsing errors were Svelte, and the rest was repeated by Shugo, without warnings about availability and rune site checks.
 
+*Since 23 November 2026, Shugo also warns of what works only in a browser — event handlers, `$state`, `$effect`, `onMount` and the like — in a template that a static page shows, where Svelte says nothing of them ([60](#60-warnings-of-what-works-only-in-a-browser)).*
+
 ## 35. Folder `src`
 
 **Waiting for approval.** Folder `src/` is the author's solution. Details:
@@ -586,3 +588,28 @@ Two components of the package are compiled for the page, the icon and the compon
 | `store.db` | 17.4 MB | 55.4 MB | 25.5 MB |
 
 The 8 MB the icon adds are its SVG in every card. With `setLucideProps({ size: 8 })` on a page, the card on that page is rendered in place, with the size from the context, as in Svelte. `TestContextIsSharedWhereThePlaceGivesNone` and `TestComponentsOfPackages` check both.
+
+## 60. Warnings of what works only in a browser
+
+**Waiting for approval.** On 23 November 2026 the author of the project asked that a build warn of `onclick` and `$state` on a regular page, where the page was built without a word and its button did nothing, and of the rest of what works only in a browser, by a mechanism that further checks can join. Details:
+
+- The rules are a list, `browserOnly` in `internal/svelte/compile.mjs`. A rule has a code, the types of the nodes it looks at, in the markup and in the scripts, and a function that returns the message for one node, or nothing. They look at the tree that Svelte has already parsed for the build. A new check is one more rule, with its cases in `TestBrowserOnly`.
+- The first rules:
+
+  | Code | What | Where |
+  | --- | --- | --- |
+  | `static_event_handler` | `onclick={…}`: an attribute that starts with `on` and holds an expression, as Svelte tells an event attribute, which it leaves out of the HTML of a server; `on:click` of Svelte 4 | on an element, `<svelte:element>`, `<svelte:window>`, `<svelte:document>`, `<svelte:body>` |
+  | `static_state` | `$state(…)`, `$state.raw(…)` | anywhere in `<script>` and `<script module>`, fields of classes too |
+  | `static_effect` | `$effect`, `$effect.pre`, `$effect.root` | the same |
+  | `static_mount` | `onMount(…)` of `svelte`, under any name it is imported by, and `svelte.onMount(…)` of `import * as svelte` | the same |
+  | `static_binding` | `bind:…` | where handlers are; `bind:this` on a component too |
+  | `static_action` | `use:…` | on an element |
+  | `static_transition` | `transition:`, `in:`, `out:`, `animate:` | on an element |
+  | `static_attachment` | `{@attach …}` | on an element or a component |
+  | `static_window` | an import of `svelte/reactivity/window`, whose values are `undefined` on a server | in a script |
+
+- A rule finds, the build decides. It warns of what the rules found in a template that a page shows: a page, its layouts and the templates they import through any chain of modules, as the bundler's graph of `eval.mjs` tells. The islands are bundled apart, so the graph of a page ends at an island. A template that an island shows too, directly or through other components and modules, as the bundles of the islands list their files, is not warned of, and an `.island.svelte` file is never looked at: there its handlers work, and a component that a page and an island share, such as a product card, is so on purpose. A template that nothing shows is not warned of either.
+- A warning is written as the others are: file, line, column, what does nothing and why, and the advice to make the part that needs the browser an `.island.svelte` component: `src/pages/index.svelte:7:9: onclick does nothing on a static page: the page is rendered once, on the server, and Svelte leaves the handler out of its HTML; make the part that needs the browser an .island.svelte component`. The build goes on, and the page is what it was. The code of the rule is kept with the message, `svelte.Message.Code`, and is not printed.
+- Not warned of: `$derived` and `$props`, computed on a server as in the browser; `$state(…)` and `$effect(…)` where the file declares `state` or `effect` itself otherwise than by a rune, or takes it from `$props()`, since Svelte reads them as a store then; `$bindable` and `bind:` on a component, which Svelte passes on a server too; `onDestroy`, which runs on a server; a function passed to a component as a prop, as `onclick={…}` on `<Card>`, since the element that gets it is checked in its own file; `<svelte:boundary>`, which is [open question 1](open-questions.md#1-svelteboundary-on-static-page); `{#await}`, whose branch for a promise is the same question; globals of the browser such as `window` at the top of a script, which stop the build when the page is computed; modules with runes, `.svelte.ts`, which an island may share with pages; and the components of packages, which the site cannot change ([58](#58-components-of-packages-in-pages-how-made)).
+
+**Why not.** Svelte compiles a component for a server without a word of what only a browser does: the same file may be a part of an island. Shugo knows what Svelte does not: which files only a page shows. So it warns of these and keeps quiet of islands, where all of this works. The warnings of Svelte about what changes in the browser stay hidden for pages ([34](#34-checks-svelte)): those speak of reactivity, these of what never runs at all.

@@ -93,7 +93,7 @@ Run them through the package manager: `bunx shugo build`. Run `shugo build` afte
 - TypeScript: write `<script lang="ts">`. Svelte removes the types and does not check them: a type error does not stop the build, and `post.titel` shows nothing. `shugo check` finds such mistakes, and wrong props of components: run it before you are done. TypeScript that turns into code, such as `enum`, is an error: use an object `as const`. Import a type with `type`: `import type { Product } from "@/lib/shop"`, or `import { price, type Product } from "@/lib/shop"`. Svelte does not know that `Product` is a type and keeps a plain import of it, and the build stops with `No matching export`.
 - Only runes: `export let`, `$:`, `<svelte:options runes={false} />` and the slots of Svelte 4 (`<slot>`, `slot="…"` right inside a component's tag, `let:`, `<svelte:fragment>`) are errors; take props with `$props()` and markup with snippets.
 - Modules with runes, `counter.svelte.ts` or `state.svelte.js`, are compiled by Svelte too: import them like any module. In an island they run in the browser. In `src/pages/` they are code to import, not files of the site.
-- A page is rendered on the server: `$state(x)` is just `x`, `$derived(…)` is computed once, `$effect` never runs. The page is static.
+- A page is rendered on the server: `$state(x)` is just `x`, `$derived(…)` is computed once, `$effect` never runs. The page is static. The build warns of what works only in a browser in every file a page shows: `$state`, `$effect`, `onMount`, event handlers, `bind:` on an element, `use:`, `transition:`, `animate:`, `{@attach}`, `svelte/reactivity/window`. What has to change in the browser goes into an island.
 - A page may import these modules of Svelte: `svelte`, `svelte/store`, `svelte/reactivity`, `svelte/reactivity/window`, `svelte/easing`, `svelte/transition`, `svelte/animate`, `svelte/motion`, `svelte/events`, `svelte/attachments`, `svelte/server`. Any other, such as `svelte/legacy`, is an error.
 
 ## Text and attributes
@@ -112,7 +112,7 @@ How a value is written:
 - Boolean attributes (`disabled`, `checked`, `hidden`, `selected`, `required` and the rest of Svelte's list) are written `disabled=""` and dropped when false.
 - `class` takes arrays and objects: `class={["card", { featured, sale: price < old }]}`. There are `class:name={cond}` and `style:color={value}`.
 - Values inside quotes work: `title="Order {id}"`. `{src}` is `src={src}`; `{...rest}` spreads an object.
-- Event handlers (`onclick`) and `bind:`, `use:`, `transition:` do nothing on a static page; `bind:value` writes the value.
+- Event handlers (`onclick`) and `bind:`, `use:`, `transition:` do nothing on a static page, and the build warns of them; `bind:value` writes the value. A button that must work goes into an island.
 
 **Markup cannot stand inside `{…}`**: no `{items.map(item => <li>…</li>)}`. Use `{#each}` and `{#if}`.
 
@@ -440,7 +440,7 @@ A component named `*.island.svelte` is an island: the page shows its HTML, and i
 
 - Nothing else is installed for islands: the Svelte of the package shugo runs in the browser too. An island is written with runes, as every template is. It is code for the browser, and a Svelte component from a package works in it.
 - Props are JSON data: no functions, no snippets, nothing inside the tag.
-- An island may import regular components, such as `ProductCard.svelte`, when they take data through props and use Svelte alone: no `query`, no `page`.
+- An island may import regular components, such as `ProductCard.svelte`, when they take data through props and use Svelte alone: no `query`, no `page`. In an island their handlers and `$state` work, so the build does not warn of them in a component an island shows, however deep, even when a page shows it too; nor in the island itself.
 - `search("table", { … })` describes a search of a table of the data database; Shugo builds and names its index. `text` are the columns of the full-text search by `q`; `filters` take `multi` (`category=cups&category=plates`), `range` (`price_from`, `price_to`) and `boolean` (`available=1`); `sorts` and `defaultSort` name the orders for `sort`; `where` fixes a part of the table: `{ published: true }`. The result has `hits`, `total`, `facets`, `query`, the fields of pages and `endpoint`.
 - `request:initial={products}` binds the prop `initial` to the search of the address: `/catalog?category=cups&sort=cheap` comes from the server with those results already, built by Go from a program the build made of the island, without JavaScript. In the browser the island asks `initial.endpoint` with the same parameters and keeps the address in step through the History API. A plain prop, `initial={products}`, gets what the page computed.
 - What a page reads through `search` is tracked: an update computes it again when the first page of results changes.
@@ -461,5 +461,6 @@ A component named `*.island.svelte` is an island: the page shows its HTML, and i
 | hydration comments `<!--[-->`, `<!--]-->` in the HTML | none, but in islands; what `{@html}` gives stays as it is |
 | a context set in `+layout.svelte` reaches the page | it does not: the layout is rendered apart |
 | warnings about what changes in the browser, such as `state_referenced_locally` | not shown for pages, which do not change in the browser; islands get them |
+| `onclick`, `$state`, `$effect`, `onMount` compile for a server without a word | a warning in every file a page shows: they do nothing there; none in islands |
 | `svelte/legacy` | an error; the modules a page may import are listed in [A page](#a-page) |
 | hydration, `$state` that changes, events | only in `*.island.svelte`; the rest of the page is static |
