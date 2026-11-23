@@ -4,18 +4,21 @@ One Svelte island serves both products and articles. The products page uses colu
 
 The `/counters` page contains two islands that use no search. Each has its own state, and the page loads the island module once. [Counter](src/components/Counter.island.svelte) · [Page](src/pages/counters.svelte) · [How islands work](../../docs/islands.md)
 
-Run the example from the repository root. Shugo takes Svelte from the repository's `node_modules`, so run `bun install` there once. The seed command expects a new database for this example.
+The data comes from the shop's own exports in [source/](source): two JSON files that people or other programs write. The project reads them through the [data adapter](../../docs/proposals/data-adapter.md): every file of [src/data/](src/data) is a table, and its `all()` gives the rows. `shugo update` calls them, writes what differs into the data database, and computes what read it.
+
+Run the example from the repository root. Shugo takes Svelte from the repository's `node_modules`, so run `bun install` there once.
 
 ```sh
 go build -o bin/shugo ./cmd/shugo
-bun examples/search/scripts/seed.mjs
-bin/shugo build examples/search
+bin/shugo update examples/search
 bin/shugo serve examples/search -addr 127.0.0.1:4321
 ```
 
+After a change of `source/products.json`, run `bin/shugo update examples/search` again: it computes the pages that show the changed products and builds the index of that table anew.
+
 The server returns HTML filtered by the link. After hydration, the form updates the results and the URL. Back and Forward restore previous filters. With JavaScript disabled, the form submits a regular GET request. [In-stock cups up to $200](http://127.0.0.1:4321/products?q=cups&category=ceramics&price_to=200&available=1) · [Published guides of at least 5 minutes](http://127.0.0.1:4321/articles?category=guides&price_from=5&available=1)
 
-The end-to-end test checks HTML, hydration data, both JSON endpoints, and a journaled update to one table that leaves the other result set unchanged.
+The end-to-end test checks HTML, hydration data, both JSON endpoints, and a change of one source that, synced, refreshes its table and leaves the other result set unchanged.
 
 ```sh
 go test ./test -run '^TestSearchIslands$'

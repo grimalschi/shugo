@@ -1,0 +1,6 @@
+[
+  { "id": "a1", "title": "Clay cups", "section": "guides", "minutes": 8, "published": true, "editor_note": "private-article-one" },
+  { "id": "a2", "title": "How to make a tray", "section": "notes", "minutes": 3, "published": true, "editor_note": "private-article-two" },
+  { "id": "a3", "title": "A teapot at home", "section": "guides", "minutes": 4, "published": false, "editor_note": "private-article-three" },
+  { "id": "a4", "title": "Handmade mugs", "section": "guides", "minutes": 12, "published": true, "editor_note": "private-article-four" }
+]
