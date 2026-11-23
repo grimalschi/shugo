@@ -13,7 +13,7 @@ The decisions of the author of the project, 23 November 2026:
 - **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
 - **The adapter is `src/data.ts`.** Every function it exports is a table named after the function. A function returns a flat list of rows, and every row has an `id`.
 - **Without a parameter, all the rows.** Such a function returns all its rows every time, and a row that is not in the list is removed. It needs no dates.
-- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. When the sync asks for changes, the function returns only the rows changed after `since`, and every row has `updated_at`; otherwise `since` is `undefined`, and the function returns all its rows. Shugo tells such a function by the parameter, not by its name. *Changed later the same day: `since` was first given by default and dropped by `shugo sync --full`; now a sync is full unless it is run with `-since`.*
+- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. When the sync asks for changes, the function returns only the rows changed after `since`, and every row has `updated_at`; otherwise `since` is `undefined`, and the function returns all its rows. Shugo tells such a function by the parameter, not by its name. *Changed later the same day: `since` was first given by default and dropped by `shugo sync --full`; now a sync is full unless `shugo update` is run with `-since`.*
 - **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, in both modes: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next full sync.
 - **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
 - **Where `since` comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the function has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. The function filters in its own request to the source: `updated_at > since`, and also `deleted_at > since` when deleting a record does not change its `updated_at`.
@@ -21,11 +21,11 @@ The decisions of the author of the project, 23 November 2026:
 
 The command, decided later the same day:
 
-- **`shugo sync` is full.** Without options it calls every function without an argument: every table gets all its rows, and a row that is not in the list is removed.
-- **`-since` asks for changes.** `-since last` gives every incremental function the moment Shugo remembers for its table, as said above; a table that was never synced is loaded whole. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given to the functions as it is: for repairs, such as reading the products of the last day again. A function without a parameter returns all its rows in either case.
-- **`-table` chooses the tables.** `-table products` syncs only `products`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name that is not a function of `src/data.ts` is an error that lists the functions there.
-- **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo sync`. `shugo dev` does not sync by itself either: it sees the data database change after a sync and computes the pages again.
-- **A sync updates the site.** After it writes the data, `shugo sync` computes again what read the changed rows, as `shugo update` does. Two syncs do not run at once: the second waits for the first.
+- **`shugo update` syncs, in full.** In a project with `src/data.ts`, `shugo update` first calls every function without an argument: every table gets all its rows, and a row that is not in the list is removed. Then it computes again what read the changed rows. Without `src/data.ts` it works as before, from the journal of the database. *Changed later the same day: the sync was first a command of its own, `shugo sync`. A sync always ended with an update, and an update without a sync had almost nothing left to do when the data comes only through `src/data.ts`.*
+- **`-since` asks for changes.** `shugo update -since last` gives every incremental function the moment Shugo remembers for its table, as said above; a table that was never synced is loaded whole. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given to the functions as it is: for repairs, such as reading the products of the last day again. A function without a parameter returns all its rows in either case.
+- **`-table` chooses the tables.** `shugo update -table products` syncs only `products`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name that is not a function of `src/data.ts` is an error that lists the functions there.
+- **`shugo build` and `shugo dev` do not touch the sources.** `shugo build` compiles the project and computes the whole site from the database as it is: after a change of the code, or without the network and the keys of the sources. `shugo dev` sees the data database change after an update and computes the pages again.
+- **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo update`. Two updates do not run at once: the second waits for the first.
 
 The words of the author of the project, 20 November 2026, and a decision of 21 November; what 23 November changed is marked.
 
@@ -83,18 +83,19 @@ const item = query("products").where({ slug: page.params.slug }).first()
 The command:
 
 ```
-shugo sync                                     every table, all rows
-shugo sync -table products                     only products, all rows
-shugo sync -since last                         what changed since the last sync
-shugo sync -since 2026-11-23T12:00:00Z         what changed since this moment
-shugo sync -since 1795435200 -table products   the same in seconds of Unix time, one table
+shugo update                                     every table, all rows; then the site
+shugo update -table products                     only products, all rows
+shugo update -since last                         what changed since the last sync
+shugo update -since 2026-11-23T12:00:00Z         what changed since this moment
+shugo update -since 1795435200 -table products   the same in seconds of Unix time, one table
+shugo build                                      no sources: compile and compute the whole site
 ```
 
 Whoever runs the site decides how often, for example with cron:
 
 ```
-*/5 * * * *  shugo sync -since last    every five minutes: the changes
-0 3 * * *    shugo sync                at night: everything, with deletions the source did not tell of
+*/5 * * * *  shugo update -since last    every five minutes: the changes
+0 3 * * *    shugo update                at night: everything, with deletions the source did not tell of
 ```
 
 ### Values and columns
@@ -112,20 +113,20 @@ SQLite has no type for dates: a date is kept as text or as a number, and its dat
 
 ## Proposal, pending approval
 
-### How `shugo sync` works
+### How `shugo update` syncs
 
 One run, then it exits:
 
-1. Calls the functions of the chosen tables, with `since` when the sync asks for changes.
+1. Calls the functions of the chosen tables, with `since` when the update asks for changes.
 2. Lays their rows into a staging database next to the data database, which is not touched yet.
 3. Applies the staging database in one transaction, together with the new `since` of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
-4. Computes again what read a changed column, as `shugo update` does.
+4. Computes again what read a changed column, as `shugo update` always has.
 
-A failure at any step leaves the data, `since` and the site as they were, and the next sync asks the same again.
+A failure at any step leaves the data, `since` and the site as they were, and the next update asks the same again.
 
-A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo sync -allow-removal` removes them.
+A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo update -allow-removal` removes them.
 
-A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo sync -since last`, and the sync reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
+A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo update -since last`, and the update reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
 
 Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
 
@@ -147,7 +148,7 @@ A prototype of 23 November 2026 ran a `src/data.ts` like the one above against a
 
 ### What Shugo still lacks
 
-- `shugo sync` itself, with the staging database and the comparison in Go.
+- The sync in `shugo update`, with the staging database and the comparison in Go.
 - `query` giving back what the function returned: `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
 - A column that appears in the rows is added to its table; the site is then computed whole once, as after any change of a table.
 - The types of `query` from `src/data.ts`, without generating code: one type in the package `shugo`, checked with TypeScript 5.9.3.
@@ -193,4 +194,4 @@ It is worth returning to this when you need a library that has only an asynchron
 - A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
 - Images from the source: a function downloads them into the project along with the data ([Images](images.md)).
 - Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
-- How `shugo sync` works inside, and the stop on a mass removal, above, wait for the decision of the author.
+- How `shugo update` syncs inside, and the stop on a mass removal, above, wait for the decision of the author.
