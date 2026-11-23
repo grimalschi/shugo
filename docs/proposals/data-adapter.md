@@ -13,11 +13,19 @@ The decisions of the author of the project, 23 November 2026:
 - **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
 - **The adapter is `src/data.ts`.** Every function it exports is a table named after the function. A function returns a flat list of rows, and every row has an `id`.
 - **Without a parameter, all the rows.** Such a function returns all its rows every time, and a row that is not in the list is removed. It needs no dates.
-- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. On the first sync, and with `shugo sync --full`, it is `undefined`, and the function returns all its rows. After that it returns only the rows changed after `since`, and every row has `updated_at`. Shugo tells such a function by the parameter, not by its name.
-- **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, in both modes: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next `shugo sync --full`.
+- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. When the sync asks for changes, the function returns only the rows changed after `since`, and every row has `updated_at`; otherwise `since` is `undefined`, and the function returns all its rows. Shugo tells such a function by the parameter, not by its name. *Changed later the same day: `since` was first given by default and dropped by `shugo sync --full`; now a sync is full unless it is run with `-since`.*
+- **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, in both modes: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next full sync.
 - **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
-- **Where `since` comes from.** It is the latest `updated_at` or `deleted_at` that the function has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. The function filters in its own request to the source: `updated_at > since`, and also `deleted_at > since` when deleting a record does not change its `updated_at`.
+- **Where `since` comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the function has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. The function filters in its own request to the source: `updated_at > since`, and also `deleted_at > since` when deleting a record does not change its `updated_at`.
 - **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the sync. The types of `query` are what the functions return, without `deleted_at`. A function may still check the answer of its source with a schema library.
+
+The command, decided later the same day:
+
+- **`shugo sync` is full.** Without options it calls every function without an argument: every table gets all its rows, and a row that is not in the list is removed.
+- **`-since` asks for changes.** `-since last` gives every incremental function the moment Shugo remembers for its table, as said above; a table that was never synced is loaded whole. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given to the functions as it is: for repairs, such as reading the products of the last day again. A function without a parameter returns all its rows in either case.
+- **`-table` chooses the tables.** `-table products` syncs only `products`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name that is not a function of `src/data.ts` is an error that lists the functions there.
+- **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo sync`. `shugo dev` does not sync by itself either: it sees the data database change after a sync and computes the pages again.
+- **A sync updates the site.** After it writes the data, `shugo sync` computes again what read the changed rows, as `shugo update` does. Two syncs do not run at once: the second waits for the first.
 
 The words of the author of the project, 20 November 2026, and a decision of 21 November; what 23 November changed is marked.
 
@@ -46,7 +54,7 @@ export async function categories() {
   return items.map((c) => ({ id: c.id, title: c.title, position: c.position }))
 }
 
-// Incremental: since is undefined the first time and with --full.
+// Incremental: since is undefined unless the sync is run with -since.
 export async function products(since?: Date) {
   const items = await cms("/api/products?with_deleted=1" + (since ? `&updated_after=${since.toISOString()}` : ""))
   return items.map((p) => ({
@@ -72,6 +80,23 @@ const item = query("products").where({ slug: page.params.slug }).first()
 
 `query("products")` knows the fields from what `products()` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
 
+The command:
+
+```
+shugo sync                                     every table, all rows
+shugo sync -table products                     only products, all rows
+shugo sync -since last                         what changed since the last sync
+shugo sync -since 2026-11-23T12:00:00Z         what changed since this moment
+shugo sync -since 1795435200 -table products   the same in seconds of Unix time, one table
+```
+
+Whoever runs the site decides how often, for example with cron:
+
+```
+*/5 * * * *  shugo sync -since last    every five minutes: the changes
+0 3 * * *    shugo sync                at night: everything, with deletions the source did not tell of
+```
+
 ### Values and columns
 
 | Value in a row | In the database | What a page gets |
@@ -87,28 +112,20 @@ SQLite has no type for dates: a date is kept as text or as a number, and its dat
 
 ## Proposal, pending approval
 
-### `shugo sync`
+### How `shugo sync` works
 
 One run, then it exits:
 
-1. Calls the functions of `src/data.ts`, each with its `since`.
+1. Calls the functions of the chosen tables, with `since` when the sync asks for changes.
 2. Lays their rows into a staging database next to the data database, which is not touched yet.
 3. Applies the staging database in one transaction, together with the new `since` of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
-4. Runs `shugo update`: what read a changed column is computed again.
+4. Computes again what read a changed column, as `shugo update` does.
 
-A failure at any step leaves the data, `since` and the site as they were, and the next sync asks the same again. One sync runs at a time: a call that comes meanwhile adds one more round instead of a second run.
+A failure at any step leaves the data, `since` and the site as they were, and the next sync asks the same again.
 
-A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo sync --allow-removal` removes them.
+A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo sync -allow-removal` removes them.
 
-### Who starts it
-
-| Signal | What it does | When it fits |
-| --- | --- | --- |
-| Schedule | `shugo sync` every few minutes, `shugo sync --full` at night | always: for a source that tells nothing, and as insurance against lost signals |
-| Webhook of the source | a small receiver checks the signature and starts `shugo sync` | the source has webhooks, and changes must show within seconds |
-| `shugo dev` | syncs at the start, then every few seconds | development |
-
-A webhook is a doorbell, not a parcel: the sync reads the source itself, with its own keys, and takes no data from the request. A forged webhook causes at most an empty sync, webhooks that come late or twice change nothing, and many of them fold into one sync. The receiver holds neither the keys of the source nor access to the data.
+A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo sync -since last`, and the sync reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
 
 Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
 
@@ -122,7 +139,7 @@ A prototype of 23 November 2026 ran a `src/data.ts` like the one above against a
 | A price | 1 row | `/` and `/products/jug` computed |
 | The stock of a variant, in a field of the product | 1 row | only `/products/jug` computed |
 | A product deleted | `{ id, deleted_at }` | `/products/dish` removed |
-| A product deleted without a trace | nothing | removed by `--full` |
+| A product deleted without a trace | nothing | removed by the next full sync |
 
 - A changed price made one line in the journal; a sync that got the same rows again made none.
 - A sync that finds no changes took 0.15–0.18 s on Node: about 0.1 s to call the functions and lay out their rows — Node starting, the module loading, the requests — 30 ms to apply them, the step Go would do, and 10 ms for the update.
@@ -176,4 +193,4 @@ It is worth returning to this when you need a library that has only an asynchron
 - A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
 - Images from the source: a function downloads them into the project along with the data ([Images](images.md)).
 - Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
-- `shugo sync`, who starts it, and the stop on a mass removal, above, wait for the decision of the author.
+- How `shugo sync` works inside, and the stop on a mass removal, above, wait for the decision of the author.

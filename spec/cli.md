@@ -6,6 +6,7 @@
 - A project source change reevaluates the site. True Live Reload is a separate [proposal](../docs/proposals/live-reload.md), as decided on November 21, 2026.
 - CLI messages and the specification use English so agents and readers can search for the same terms. This was decided on November 21, 2026.
 - The proposed `shugo init` command creates a sample project with `tsconfig.json`, editor types, and an authoring guide. It has been planned since November 21, 2026.
+- The proposed `shugo sync` command fills the data database from the functions of `src/data.ts`. It syncs every table in full by default; `-since last` or `-since` with a moment asks for changes, and `-table` chooses tables. When to sync is decided outside Shugo, which has no timers or schedules. Decided on November 23, 2026; not done yet. See the [data adapter proposal](../docs/proposals/data-adapter.md).
 - The `shugo check` command checks types and component props. The November 22 decision used bundled tooling. The November 23 decision made `svelte-check` and TypeScript dependencies of the `shugo` npm package.
 - The November 22 distribution plan covered GitHub releases, npm packages with platform binaries, and Homebrew. The November 23 decision standardized on an npm project dependency that ships with the module types. The packages are built locally. See [the Shugo npm package](#the-shugo-npm-package).
 
