@@ -1,156 +1,143 @@
 # Data adapter
 
-Proposal on how data from any source — CMS, API, files, other database — get into the project database. Adapter is not yet available.
+How data from any source — a CMS, an API, files, another database — gets into the project database. The author of the project decided the scheme on 23 November 2026. None of it is done yet.
+
+Today any program fills the project database with plain SQL, as the catalog stand does, and Shugo does the rest itself: its triggers keep a journal of every row added, changed and removed, an update computes only what read the changed rows ([Change tracking](../change-tracking.md)), and it builds the indexes the queries of the pages need. The adapter adds one way of keeping the database in line with a source that every project shares.
 
 ## Decisions
 
-The decision of the author of the project, 21 November 2026 year: data changes come through the adapter; partial reboot by a separate mechanism is not done.
+The decisions of the author of the project, 23 November 2026:
 
-The words of the author of the project, 20 November 2026 year.
+- **A stage of its own.** Data gets into the project database in a stage of its own, and pages only read it with `query`. Templates do not fetch from sources: updates would then come from many places in formats that would have to agree, pages would not show one state of the data, and every page would send its own request to the source.
+- **No long-lived process.** Shugo has no process that lives on to receive requests and write the database: such a process is open to the internet with the keys of the source and the right to write the data, and it defeats serverless hosting. A sync runs, finishes and exits.
+- **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
+- **The adapter is `src/data.ts`.** Every function it exports is a table named after the function. A function returns a flat list of rows, and every row has an `id`.
+- **Without a parameter, all the rows.** Such a function returns all its rows every time, and a row that is not in the list is removed. It needs no dates.
+- **With a parameter, the changes.** A function that takes a parameter is incremental. The parameter is `since`, a `Date`. On the first sync, and with `shugo sync --full`, it is `undefined`, and the function returns all its rows. After that it returns only the rows changed after `since`, and every row has `updated_at`. Shugo tells such a function by the parameter, not by its name.
+- **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, in both modes: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next `shugo sync --full`.
+- **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
+- **Where `since` comes from.** It is the latest `updated_at` or `deleted_at` that the function has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. The function filters in its own request to the source: `updated_at > since`, and also `deleted_at > since` when deleting a record does not change its `updated_at`.
+- **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the sync. The types of `query` are what the functions return, without `deleted_at`. A function may still check the answer of its source with a schema library.
 
-- The framework stores a copy of the project data in SQLite. This is part of the overall architecture: a new copy is compared with the copy, and on its basis, links between data and pages are built.
-- The capabilities of SQLite are fully used. This is said about the internal work of Shugo: comparison, communication, journal. Page requests to a copy may be limited; this is discussed separately.
-- The adapter connects the project to any data source and gives the data in one form: lists of records with a key. What field serves as a key and what stores the date of change is specified in the adapter settings.
-- Adapter is a class that is inherited: the author of the project uses an heir.
-- **Primary mode.** The adapter loads the new data set as a whole. What has changed, created and deleted is the matching of the new set with the copy.
-- **Additional regime.** After full load, you can make point changes: new lines, changed strings, remote identifiers. They are transmitted manually.
-- The nested data, for example, options within the product, is decomposed by the author of the project: a separate collection or one field. A separate collection looks more correct, but this is the solution of the project, and framework does not impose it.
-- Changes to the copy are recognized from the log that triggers its tables, rather than the mandatory `updated_at` field.
-- The adapter is most likely running from the command line.
-- The copy tables describe Shugo. The adapter tells you what data will come: a set of fields and their types - a scheme on TypeScript, probably on Valibot or Zod. The adapter works with TS data types; it writes Shugo into a copy and decides which types of SQLite to take based on what the adapter has sent.
-- The date the adapter sent is saved as a date in the copy.
-- The indexes in the copy are built by Shugo itself: it knows all the project requests and columns they are looking for. The author of the adapter does not describe the indexes.
+The words of the author of the project, 20 November 2026, and a decision of 21 November; what 23 November changed is marked.
 
-## What already has
+- The framework stores a copy of the project data in SQLite. It is a part of the architecture: a new state is compared with the copy, and the links between the data and the pages are built on it.
+- The capabilities of SQLite are used fully in Shugo's own work: the comparison, the links, the journal. What page queries may ask of the copy is discussed separately.
+- The adapter connects the project to any source and gives the data in one form: lists of records with a key. Which field is the key and which holds the date of change is said in the settings of the adapter. *Changed on 23 November 2026: the key is `id`, the date of change is `updated_at`, and there are no settings.*
+- The adapter is a class, and the project writes a subclass of it. *Replaced on 23 November 2026: the adapter is the functions of `src/data.ts`.*
+- **Main mode.** The adapter loads the whole new set of data; what was changed, created and deleted is found by comparing it with the copy. *Holds: a function without `since`.*
+- **Additional mode.** After a full load, point changes can be handed over by hand: new rows, changed rows, keys of deleted rows. *Replaced on 23 November 2026: changes come from a function with `since`, and deletions as rows with `deleted_at`.*
+- Nested data, such as the variants of a product, is laid out by the author of the project: as a table of its own or as one field. The framework imposes neither. *23 November 2026: in an incremental function a nested list is best kept as a field of its row. It changes together with the row, while a table of its own could not learn which of its rows were deleted.*
+- Changes of the copy are found from the journal that its triggers keep, not from an obligatory `updated_at`. *Holds: `updated_at` serves the request to the source, not the comparison.*
+- The adapter most likely runs from the command line.
+- Shugo lays out the tables of the copy. The adapter says what data will come — the fields and their types, as a schema in TypeScript, probably on Valibot or Zod — and Shugo chooses the types of SQLite from it. *Replaced on 23 November 2026: there is no schema; the kinds of the columns come from the values, and the types of `query` from what the functions return.*
+- A date that the adapter sends is kept as a date in the copy.
+- Shugo builds the indexes of the copy itself: it knows all the queries of the project and the columns they search. The author of the adapter does not describe indexes.
+- 21 November 2026: changes of data come through the adapter; a separate mechanism of partial reloading is not made.
 
-The data of the site lies in one database SQLite project; its path is called `shugo.json`: `{ "data": "data/site.db" }`. Pages read it only through `query` from the module `shugo` ([Data loading](../../spec/data-loading.md)). Any program can fill the base with a usual SQL: so does the store stand.
-
-The rest of Shugo does it yourself:
-
-- puts on each table triggers that record in the journal every added, changed and deleted line with what it was;
-- by journal finds what has changed since the last update, and only calculates those who read the changed ([Change tracking](../change-tracking.md));
-- builds indexes that page requests need.
-
-The adapter adds to this one proven way to bring the database in line with the source: download data, compare with what is already in the database, and describe the tables with a schema. The base at the same time is a copy of the source: Shugo knows what has changed.
-
-## Proposal, pending approval
-
-### The overall picture
-
-```
-source ──► adapter ──► project Database ──► query ──► pages and common blocks
-             full article on triggers: who read what
-             loading what actually
-             or points have changed
-             changes
-```
-
-The left half is this document. Right done: queries through `query` and calculation of only those pages that have read the changed lines, - [Change tracking](../change-tracking.md).
-
-The adapter knows nothing about the pages. He is responsible for one thing: to make the base coincide with the source. What exactly has changed, the base finds out itself.
-
-### Main mode: full load
-
-1. The adapter reads the source and gives all records of each collection.
-2. A new set is placed next to the base.
-3. SQLite compares itself, with a single transaction: records that are not in the new set are deleted; new and different ones are recorded; matching ones are not touched.
-4. Triggers write to the magazine exactly those records that have changed.
-
-The correspondence between the old and new record is the key. Therefore, the main data requirement: **the key does not change from download to download.** The string order number cannot be the key: on the measurement, the recall of a new product received a remote review number, and the journal recorded "review changed" instead of "one deleted, another added".
-
-Measured on the stand data, 100,000 products, 950,686 records in seven tables:
-
-| Step | Time |
-| --- | ---: |
-| Write a new set of separate base, Bun | 1.6–1.7 s |
-| Compare with base of means SQLite, Go | 1.9–2.1 s |
-| In the journal after comparison | 40 rows: exactly those entries that have changed |
-| The same comparison when nothing has changed | 2.1 s, there is nothing new in the magazine |
-
-Full load depends on the size of the data: about 3.5 s per million records, not counting reading the source itself. Further, the site update depends only on the size of the change.
-
-### Additional mode: point changes
-
-The adapter is transmitted by the changes themselves: lines that have appeared or changed, and line keys that are no longer there. The database changes to them, the journal records what it would have written at full load. The source is not re-read, and the time depends only on the number of lines transmitted.
-
-So webhooks and source change feeds are connected. Full load remains a way to put the base in order: it will fix everything that point changes missed.
-
-### Who gives the signal
-
-The adapter does not follow the source itself: it is launched. Who starts - solves the project; the framework is enough to update after the changes in the base.
-
-| Signal | What does | When it fits |
-| --- | --- | --- |
-| Webhook Source | CMS calls address after record save; handler transfers changed records to adapter pointwise | source knows how to webhooks, changes are rare and speed is important |
-| Queue | source changes go messages; the handler takes them in bundles and transmits pointwise | many changes, the source is already writing in the queue |
-| Schedule | once in N minutes full load or sample “changed after such and such date” by date field | source does not report anything; at the same time insurance against missed signals |
-
-Webhoek and queue handler is not a part of Shugo: these are a few lines that cause `shugo data put` and `shugo data drop` (commands below). Full schedule download stands next to them as insurance: the point signal can get lost, full download will fix everything.
-
-There used to be a separate document on partial data reset: how not to load all the data at each update with tags or a data layer that remembers who read what. This is closed by the journal and requests via `query`: the update reads only the changed lines from the journal and finds who read them. The question of several JS processes for the first assembly remained open from that document it is in [the Offer](parallel-build.md).
-
-### What the Adapter Author Says
-
-| What | I will. | Why |
-| --- | --- | --- |
-| Collections: name, key field and recording scheme | yeah. | Shugo creates base tables and checks what has come |
-| Download: give all records of the collection | yeah. | main Mode |
-| Field with date of change | none | adapter can request from the source only changed and transmit it pointwise |
-| How to Dispose of Attached | none | project Solution |
-
-Outline, not solution:
+## How it looks
 
 ```ts
-// src/adapters/shop.ts
-import { Adapter } from "shugo/data"
+// src/data.ts
 
-export default class Shop extends Adapter {
-  collections = {
-    products: { key: "id", updated: "updated_at", schema: Product },
-    variants: { key: "sku", schema: Variant },   // the item is in your collection
-  }
+// All the rows every time: a category that is not in the list is removed.
+export async function categories() {
+  const items = await cms("/api/categories")
+  return items.map((c) => ({ id: c.id, title: c.title, position: c.position }))
+}
 
-  // Main mode: everything that is in the source.
-  async *load(collection) {
-    for await (const row of readSource(collection)) yield row
-  }
+// Incremental: since is undefined the first time and with --full.
+export async function products(since?: Date) {
+  const items = await cms("/api/products?with_deleted=1" + (since ? `&updated_after=${since.toISOString()}` : ""))
+  return items.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    price: p.price_cents,
+    category: p.category_id,
+    variants: p.variants,
+    updated_at: p.updated_at,
+    deleted_at: p.deleted_at,
+  }))
 }
 ```
 
-Point changes base class takes itself; the author has nothing to write for them.
+`cms()` is the project's own reading of its source: `fetch` with its address and key, page by page. Several sources are several functions in the same file. A table points at another by `id`, as `category` does here, and a page puts them together with `join`.
 
-### Writing scheme and column types
-
-The author writes the recording scheme on the schema library, types TypeScript are derived from it:
+A page reads the tables as before:
 
 ```ts
-const Product = z.object({
-  id: z.string(),
-  title: z.string(),
-  price: z.number().int(),
-  available: z.boolean(),
-  discount: z.object({ percent: z.number().int(), until: z.string() }).nullable(),
-  badges: z.array(z.string()),
-})
+const item = query("products").where({ slug: page.params.slug }).first()
 ```
 
-Shugo needs two things from the schematic: check the entry that has come and find out the fields with their view to create a table. Tested on the Zod 4.6 and Valibot 1.5: both can do both. The recording is checked through a common interface for them Standard Schema. The fields and their appearance are both given the same, in the form of JSON Schema: `string`, `integer`, `number`, `boolean`, the nested object, the list of which fields are required.
+`query("products")` knows the fields from what `products()` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
 
-How Shugo chooses column type:
+### Values and columns
 
-| In the scheme | In the database | What the page code sees |
+| Value in a row | In the database | What a page gets |
 | --- | --- | --- |
-| string, enumeration | `TEXT` | line |
-| whole number | `INTEGER` | number |
-| number | `REAL` | number |
-| yes or no | `INTEGER`, 0 or 1 | `true` or `false` |
-| optional or `null` | column allows empty value | `null` |
-| attached object or list | `TEXT` with JSON | object or list; read in full |
-| date | `TEXT` as ISO 8601 | `Date` |
+| text | `TEXT` | text |
+| number | a number | number |
+| `true`, `false` | 1, 0 | `true`, `false` |
+| `Date` | `TEXT` in ISO 8601 | `Date` |
+| object or list | `TEXT` with JSON | object or list; reading it reads all of it |
+| `null`, or no field | no value | `null` |
 
-About the date. The schema itself says that the field is a date: both in Valibot and in Zod, such a field has the form `date`, and both accept `Date` in it, and the text is rejected. Words for date are not only in JSON Schema, so when translating Shugo itself says what to write there; checked on both libraries.
+SQLite has no type for dates: a date is kept as text or as a number, and its date functions take both. Text in ISO 8601, `2026-11-20T10:30:00.000Z`, compares and sorts as text, reads by eye, and works with `date`, `strftime` and `unixepoch`.
 
-SQLite has no separate date type: the date is stored in text or number, and its date functions take both. The text in the form of ISO 8601, `2026-11-20T10:30:00.000Z` is offered: such dates are compared and sorted as rows, read by eyes, functions of `date`, `strftime`, `unixepoch` work with them. The page code is returned to `Date`; it is checked that the value is returned without loss.
+## Proposal, pending approval
+
+### `shugo sync`
+
+One run, then it exits:
+
+1. Calls the functions of `src/data.ts`, each with its `since`.
+2. Lays their rows into a staging database next to the data database, which is not touched yet.
+3. Applies the staging database in one transaction, together with the new `since` of every table. A full list replaces its table; a list of changes adds, updates and removes rows. Only rows that differ are written, so the journal gets exactly the rows that changed.
+4. Runs `shugo update`: what read a changed column is computed again.
+
+A failure at any step leaves the data, `since` and the site as they were, and the next sync asks the same again. One sync runs at a time: a call that comes meanwhile adds one more round instead of a second run.
+
+A full list that would remove more than ten rows and more than half of a table stops the sync: a source that answered with nothing is likelier than a source that lost most of its records. `shugo sync --allow-removal` removes them.
+
+### Who starts it
+
+| Signal | What it does | When it fits |
+| --- | --- | --- |
+| Schedule | `shugo sync` every few minutes, `shugo sync --full` at night | always: for a source that tells nothing, and as insurance against lost signals |
+| Webhook of the source | a small receiver checks the signature and starts `shugo sync` | the source has webhooks, and changes must show within seconds |
+| `shugo dev` | syncs at the start, then every few seconds | development |
+
+A webhook is a doorbell, not a parcel: the sync reads the source itself, with its own keys, and takes no data from the request. A forged webhook causes at most an empty sync, webhooks that come late or twice change nothing, and many of them fold into one sync. The receiver holds neither the keys of the source nor access to the data.
+
+Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
+
+### Measured on a prototype
+
+A prototype of 23 November 2026 ran a `src/data.ts` like the one above against a small stand-in for a CMS, on Node, with the real `shugo update`.
+
+| Change in the CMS | What the function returned | What happened to the site |
+| --- | --- | --- |
+| None | nothing new | nothing computed, 2–3 ms |
+| A price | 1 row | `/` and `/products/jug` computed |
+| The stock of a variant, in a field of the product | 1 row | only `/products/jug` computed |
+| A product deleted | `{ id, deleted_at }` | `/products/dish` removed |
+| A product deleted without a trace | nothing | removed by `--full` |
+
+- A changed price made one line in the journal; a sync that got the same rows again made none.
+- A sync that finds no changes took 0.15–0.18 s on Node: about 0.1 s to call the functions and lay out their rows — Node starting, the module loading, the requests — 30 ms to apply them, the step Go would do, and 10 ms for the update.
+- The full load measured on 20 November 2026 holds for the comparison: the 950,686 records of the catalog stand, 100,000 products in seven tables, were written to a staging database in 1.6–1.7 s on Bun and compared by SQLite in 1.9–2.1 s. The journal got exactly the 40 rows that differed, and nothing when nothing had changed. That is about 3.5 s per million records, not counting reading the source.
+
+### What Shugo still lacks
+
+- `shugo sync` itself, with the staging database and the comparison in Go.
+- `query` giving back what the function returned: `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
+- A column that appears in the rows is added to its table; the site is then computed whole once, as after any change of a table.
+- The types of `query` from `src/data.ts`, without generating code: one type in the package `shugo`, checked with TypeScript 5.9.3.
+
+  ```ts
+  type Tables = { [name in keyof typeof data]: Omit<Awaited<ReturnType<(typeof data)[name]>>[number], "deleted_at"> }
+  ```
 
 ### Indices
 
@@ -170,7 +157,7 @@ The scheme has changed the database tables have changed. The journal can not say
 
 ### Libraries without synchronous option
 
-Page is calculated without waiting: `await` is not in its code. A library that can only wait Markdown parsing with plugins, API query, code highlighting cannot be called for each page. Its place is an adapter: it waits as long as necessary, and puts the finished HTML articles in the database, the answer is API, the data is analyzed. What you need once for the entire calculation, for example, created a backlight, you can wait at the top level of the module from `src/lib/` or `<script module>`. The author of the project postponed the question whether this is enough, here 22 November 2026 year; advice - enough.
+Page is calculated without waiting: `await` is not in its code. A library that can only wait Markdown parsing with plugins, API query, code highlighting cannot be called for each page. Its place is a function of `src/data.ts`: it waits as long as necessary, and puts the finished HTML articles in the database, the answer is API, the data is analyzed. What you need once for the entire calculation, for example, created a backlight, you can wait at the top level of the module from `src/lib/` or `<script module>`. The author of the project postponed the question whether this is enough, here 22 November 2026 year; advice - enough.
 
 Another way is to allow `await` in the page itself, in `<script>` and in the markup. The author of the project postponed it, 23 November 2026. What is clarified:
 
@@ -182,25 +169,11 @@ Another way is to allow `await` in the page itself, in `<script>` and in the mar
 
 It is worth returning to this when you need a library that has only an asynchronous call and which you need to call for each page.
 
-### Commands
-
-Outline:
-
-```
-shugo data load                      download all adapter and find differences
-shugo data put products rows.json    new and Modified Lines
-shugo data drop products p17 p18     lines that no longer exist
-shugo update                         find pages that have read the changed
-```
-
 ## Open questions
 
-- What is the schema library: Valibot, Zod or any that gives JSON Schema and supports Standard Schema.
-- What are the limitations of page requests to the database; your SQL can only be tracked roughly, by tables and columns. Now requests are only through the designer `query`.
-- After the `shugo data …` commands, the site is updated by itself or by a separate `shugo update` command.
-- Multiple adapters in one project and connections between their collections.
-- Ready adapters: JSON and Markdown files, databases with SQL, common CMS.
-- Source, which itself is the base with SQL: can you do without a copy if the journal is running it.
-- Where the adapter is located: in `src/`, like the rest of the project code, or near the base.
-- Images from the source: the adapter downloads them into the project along with the data ([Pictures](images.md)).
-- Whether to make the adapter the next big step. Advice is yes: without it, data in the database bring their scripts.
+- What page queries may ask of the database. Shugo tracks its own query builder exactly; raw SQL could be tracked only roughly, by tables and columns. Pages ask through `query` only.
+- Ready functions for common sources: Markdown and JSON files, SQL databases, well-known CMSs.
+- A source that is itself an SQL database: whether it can do without a copy, with the journal kept in it.
+- Images from the source: a function downloads them into the project along with the data ([Images](images.md)).
+- Whether the adapter is the next big step. Advice: yes; without it, data reaches the database through each project's own scripts.
+- `shugo sync`, who starts it, and the stop on a mass removal, above, wait for the decision of the author.
