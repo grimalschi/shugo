@@ -20,8 +20,9 @@ import (
 // puts every page into the shell of src/site.html; 7 writes Svelte islands
 // and keeps the programs of those shown on request, with the searches they
 // are bound to; 8 has no templates: Svelte renders the pages, and they are
-// kept as HTML. 6 was a format of the experiment with islands.
-const Version = 8
+// kept as HTML; 9 tells of a file that is shared where the place gives it
+// no context of Svelte. 6 was a format of the experiment with islands.
+const Version = 9
 
 // Site is a whole compiled project.
 type Site struct {
@@ -59,6 +60,11 @@ type File struct {
 	// nothing of the place it stands at. Such a block is computed and kept
 	// once for the whole site.
 	Shared bool `json:"shared,omitempty"`
+	// Contextual tells that it shows the same on every page for the same
+	// props where the place it stands at gives it no context of Svelte and
+	// no snippet: it takes the context, and a shared block is rendered
+	// without one.
+	Contextual bool `json:"contextual,omitempty"`
 }
 
 // Route is one file among the pages and the addresses it gives: a page of

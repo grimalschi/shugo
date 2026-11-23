@@ -48,7 +48,7 @@ Pass page data to an embedded script through attributes.
 
 ## Svelte islands
 
-Import an island into a page and pass data as props. Use Svelte's runes, actions, and event handlers inside the island. The `svelte` dependency installed by `shugo` compiles both pages and islands. Islands also accept Svelte components from npm packages.
+Import an island into a page and pass data as props. Use Svelte's runes, actions, and event handlers inside the island. The `svelte` dependency installed by `shugo` compiles both pages and islands. Islands accept Svelte components from npm packages, as pages do.
 
 ```svelte
 <script>

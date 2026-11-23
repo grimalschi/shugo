@@ -39,12 +39,19 @@ func (u *unit) own() bool {
 	return u.Facts.Page
 }
 
-// placed tells that what the file shows depends on the place it stands at:
-// it uses the context of Svelte, which the components around it give; calls
-// $props.id(), whose ids count the components rendered before it; or shows
-// a snippet inside a <select>, whose value marks the <option> the snippet
-// shows. Such a component is rendered where it stands, and so is any that
-// shows it.
+// placed tells that what the file shows depends on the place it stands at
+// wherever it stands: it calls $props.id(), whose ids count the components
+// rendered before it, or shows a snippet inside a <select>, whose value
+// marks the <option> the snippet shows. Such a component is rendered where
+// it stands, and so is any that shows it. One that takes the context of
+// Svelte, which the components around it give, depends on its place only
+// where the place gives a context or a snippet: see Facts.Context.
 func (u *unit) placed() bool {
-	return u.Facts.Context || u.Facts.ID || u.Facts.Select
+	return placedBy(u.Facts)
+}
+
+// placedBy tells, by what Svelte read of a component, that what it shows
+// depends on the place it stands at wherever it stands; see placed.
+func placedBy(f svelte.Facts) bool {
+	return f.ID || f.Select
 }

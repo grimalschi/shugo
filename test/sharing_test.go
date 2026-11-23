@@ -143,6 +143,59 @@ import Field from "../components/Field.svelte"
 	}
 }
 
+// A component that takes the context of Svelte is shared where the place
+// it stands at gives no context and no snippet: rendered apart, without a
+// context, it shows what it would show there. Where the place gives a
+// context, or a snippet, which it may show inside a context it sets, it is
+// rendered in place.
+func TestContextIsSharedWhereThePlaceGivesNone(t *testing.T) {
+	s := newSite(t, `
+-- src/components/Label.svelte --
+<script>
+import { getContext } from "svelte"
+let { text } = $props()
+const theme = getContext("theme") ?? "plain"
+</script>
+<b class={theme}>{text}</b>
+-- src/components/Card.svelte --
+<script>
+import Label from "./Label.svelte"
+let { title } = $props()
+</script>
+<article><Label text={title} /></article>
+-- src/components/Theme.svelte --
+<script>
+import { setContext } from "svelte"
+let { name, children } = $props()
+setContext("theme", name)
+</script>
+<div>{@render children()}</div>
+-- src/pages/index.svelte --
+<script>
+import Card from "../components/Card.svelte"
+import Label from "../components/Label.svelte"
+import Theme from "../components/Theme.svelte"
+</script>
+<Card title="a" /><Label text="b" /><Theme name="dark"><Label text="c" /><Card title="d" /></Theme>
+-- src/pages/dark.svelte --
+<script>
+import { setContext } from "svelte"
+import Card from "../components/Card.svelte"
+setContext("theme", "dark")
+</script>
+<Card title="a" />
+`)
+	report := s.build()
+	expect(t, s.page("/"), `<article><b class="plain">a</b></article><b class="plain">b</b><div><b class="dark">c</b><article><b class="dark">d</b></article></div>`)
+	expect(t, s.page("/dark"), `<article><b class="dark">a</b></article>`)
+	// The label the card shows stands, in the card kept apart, where no
+	// context is given either.
+	want := []string{`src/components/Card.svelte{"title":"a"}`, `src/components/Label.svelte{"text":"a"}`, `src/components/Label.svelte{"text":"b"}`}
+	if got := report.Shared.AddedNames; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("kept apart: %q, want %q", got, want)
+	}
+}
+
 // A snippet whose parameters all have defaults takes parameters all the
 // same: a component given it is rendered in place, and shows it with its
 // own arguments, as in Svelte.

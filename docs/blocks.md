@@ -48,10 +48,10 @@ The surrounding `<!doctype>`, `<html>`, `<head>`, and `<body>` come from the sit
 A component can render as a shared block when the same props produce the same output everywhere it appears.
 
 - Neither it nor its imports read `page` or `paginate` from the `shugo` module.
-- Neither it nor the code it renders or imports depends on its placement. It does not use Svelte context functions, call `$props.id()`, or render a snippet inside `<select>`.
+- Neither it nor the code it renders or imports depends on its placement. It does not call `$props.id()` or render a snippet inside `<select>`. If it uses Svelte context functions, it is shared only where the caller has no context and passes it no snippet.
 - Its props are simple values such as strings, finite numbers, booleans, or `null`. Its snippets take no parameters and are declared inside the component tag. A `bind:` writes back to the caller and is not a simple prop.
 
-Shugo evaluates it once per set of props and references it by a name such as `src/components/Card.svelte{"id":"p7"|children}`. Other components render inline with their caller. Svelte context comes from ancestors, `$props.id()` depends on render order, and a `<select>` can choose which option a snippet marks as selected. A separately evaluated block would lack those inputs.
+Shugo evaluates it once per set of props and references it by a name such as `src/components/Card.svelte{"id":"p7"|children}`. Other components render inline with their caller. `$props.id()` depends on render order, and a `<select>` can choose which option a snippet marks as selected. A separately evaluated block would lack those inputs. Svelte context comes from ancestors, and a shared block renders without one. That output matches the inline output only where the caller has no context either, and only without snippets, which could read a context the component sets. The skeleton marks such a component `contextual`, and its wrapper checks `getAllContexts()` at each call. A component from an npm package always renders inline with the component that shows it, and what it does counts for that component.
 
 A parameterized snippet keeps the entire component inline. JavaScript's function length excludes parameters with defaults, so Shugo inspects the snippet source. A parameterless snippet ignores arguments passed by the shared component.
 

@@ -210,7 +210,7 @@ Shugo shows Svelte's messages and help links at `https://svelte.dev/e/…`, and 
 | `import … from "shugo:search"` | Import `search` from `shugo`. |
 | Importing a `.shugo` template | Shugo tells you to use `.svelte`. |
 | `svelte/legacy` and other modules outside the [supported list](#file-structure) | Shugo lists the supported modules. |
-| A `.svelte` component from an npm package | Shugo cannot compile packaged components. Place the component under `src/components/`. |
+| `$app/…`, `$env/…`, `$service-worker`, or `$lib/…` | Shugo is not SvelteKit. It suggests `@/lib/…` for `$lib/…` and names a package made for SvelteKit. |
 | Package missing from `node_modules` | Shugo reports the import location and an install command, such as `date-fns is not installed: bun add date-fns`. |
 | Package requires another Svelte version | Shugo reports both versions. |
 | Package contains a native `.node` binary or another non-JavaScript file | Shugo reports a build error and suggests a JavaScript-only package. |
