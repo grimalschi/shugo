@@ -29,14 +29,14 @@ type unit struct {
 // warnings are what Svelte warns about in the file and, when the file is a
 // part of a static page, where it uses what works only in a browser, each
 // with its place.
-func (u *unit) warnings(static bool) []string {
+func (u *unit) warnings(static bool) Errors {
 	found := u.Warnings
 	if static {
 		found = slices.Concat(found, u.BrowserOnly)
 	}
-	out := make([]string, len(found))
+	out := make(Errors, len(found))
 	for i, w := range found {
-		out[i] = (&Error{Path: u.path, Line: w.Line, Column: w.Column, Message: w.Text}).Error()
+		out[i] = &Error{Path: u.path, Line: w.Line, Column: w.Column, Message: w.Text}
 	}
 	return out
 }

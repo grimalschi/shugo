@@ -43,7 +43,7 @@ type islandOutput struct {
 	programs map[string][]skeleton.IslandOp
 	assets   []api.OutputFile
 	files    []string
-	warnings []string
+	warnings Errors
 }
 
 // buildIslands registers the island entries that regular templates import.
@@ -106,7 +106,7 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &islandOutput{names: map[string]islandEntry{}, assets: browser.OutputFiles, files: web.inputs(b, browserCompiled), warnings: islandWarnings(browser.Warnings)}
+	out := &islandOutput{names: map[string]islandEntry{}, assets: browser.OutputFiles, files: web.inputs(b, browserCompiled), warnings: islandMessages(browser.Warnings)}
 	for file, entry := range web.Outputs {
 		const prefix = "shugo-island:shugo-island-entry:"
 		if path, ok := strings.CutPrefix(entry.EntryPoint, prefix); ok {
@@ -304,7 +304,7 @@ func (m *islandMeta) inputs(b *builder, compiled map[string]bool) []string {
 
 func islandMetadata(result api.BuildResult) (*islandMeta, error) {
 	if len(result.Errors) > 0 {
-		return nil, fmt.Errorf("Svelte islands: %s", strings.Join(islandWarnings(result.Errors), "\n"))
+		return nil, fmt.Errorf("Svelte islands: %s", islandMessages(result.Errors))
 	}
 	for _, file := range result.OutputFiles {
 		if (strings.HasSuffix(file.Path, ".js") || strings.HasSuffix(file.Path, ".mjs")) && bytes.Contains(file.Contents, []byte(noShugo)) {
@@ -318,17 +318,17 @@ func islandMetadata(result api.BuildResult) (*islandMeta, error) {
 	return &meta, nil
 }
 
-func islandWarnings(messages []api.Message) []string {
-	var warnings []string
+func islandMessages(messages []api.Message) Errors {
+	var out Errors
 	for _, m := range messages {
 		if m.Location == nil {
-			warnings = append(warnings, m.Text)
+			out = append(out, &Error{Message: m.Text})
 		} else {
 			at := m.Location
-			warnings = append(warnings, (&Error{Path: at.File, Line: at.Line, Column: at.Column + 1, Message: m.Text}).Error())
+			out = append(out, &Error{Path: at.File, Line: at.Line, Column: at.Column + 1, Message: m.Text})
 		}
 	}
-	return warnings
+	return out
 }
 
 func browserIsland(component string) string {

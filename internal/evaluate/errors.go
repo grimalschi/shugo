@@ -2,6 +2,7 @@ package evaluate
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,6 +65,11 @@ func (e *ScriptError) locate(p *project.Project) {
 		// The library of the framework is not a file of the project.
 		if !found || strings.Contains(source, ":") {
 			continue
+		}
+		// A source map names its sources by URLs: the brackets of
+		// src/pages/products/[slug].svelte come escaped.
+		if unescaped, err := url.PathUnescape(source); err == nil {
+			source = unescaped
 		}
 		file, err := filepath.Rel(p.Root, filepath.Join(p.Path(project.Output), filepath.FromSlash(source)))
 		if err != nil || strings.HasPrefix(file, "..") {

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,15 +34,22 @@ const usage = `shugo builds a static site and shows it.
   shugo export [folder]   write the site as files for any web server; after the
                           first time, only what has changed since
   shugo dev    [folder]   update, show, and update again whenever a file changes
+  shugo status [folder]   bring the site up to date and tell what stops it, if
+                          anything, and what is worth knowing, each at its
+                          place in a file; while dev runs, dev answers
   shugo check  [folder]   check the types of the project and the props of its
                           components, with svelte-check and TypeScript
 
 The folder is the project; without it, the current one. Options:
 
-  -json          print the report of build, update and export as JSON
+  -json          print the report of build, update and export, and the
+                 status, as JSON
   -check         with update: compute every page, whatever has changed, and
                  tell which pages came out different although no row of the
                  data database that they read has changed
+  -pages TEXT    with status: list the pages whose address contains TEXT as
+                 well, with the file of every route, how many pages it has
+                 and the first 100 of them; -pages / lists every page
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
@@ -58,16 +66,33 @@ var options = map[string][]string{
 	"serve":  {"addr"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
+	"status": {"json", "pages", "runtime"},
 	"check":  {"runtime"},
 }
 
+// errShown ends a command whose output has told what went wrong.
+var errShown = errors.New("told in the output")
+
 // Main runs the command and returns its exit status.
 func Main(arguments []string, stdout, stderr io.Writer) int {
+	return Run(context.Background(), arguments, stdout, stderr)
+}
+
+// Run is Main for a caller that stops development mode when it is done with
+// it: dev ends when ctx is done, as it does on an interrupt.
+func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 || arguments[0] == "help" || arguments[0] == "-h" || arguments[0] == "--help" {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	c := &command{stdout: stdout, stderr: stderr}
+	c := &command{ctx: ctx, stdout: stdout, stderr: stderr}
+	for _, output := range []io.Writer{stdout, stderr} {
+		if file, ok := output.(*os.File); ok {
+			if info, err := file.Stat(); err == nil {
+				c.outputs = append(c.outputs, info)
+			}
+		}
+	}
 	flags := flag.NewFlagSet(arguments[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.BoolVar(&c.json, "json", false, "")
@@ -75,6 +100,7 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
+	pages := flags.String("pages", "", "")
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	// The folder may stand before or after the options.
 	var rest []string
@@ -98,7 +124,7 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	run := map[string]func() error{"build": c.build, "update": c.update, "serve": c.serve, "export": c.export, "dev": c.dev, "check": c.checkTypes}[arguments[0]]
+	run := map[string]func() error{"build": c.build, "update": c.update, "serve": c.serve, "export": c.export, "dev": c.dev, "status": c.status, "check": c.checkTypes}[arguments[0]]
 	if run == nil {
 		fmt.Fprintf(stderr, "shugo: there is no command %q\n\n%s", arguments[0], usage)
 		return 2
@@ -108,6 +134,9 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 	flags.Visit(func(f *flag.Flag) {
 		if !slices.Contains(options[arguments[0]], f.Name) {
 			stray = append(stray, "-"+f.Name)
+		}
+		if f.Name == "pages" {
+			c.pages = pages // given, even if empty
 		}
 	})
 	if len(stray) > 0 {
@@ -122,19 +151,26 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 		err = run()
 	}
 	if err != nil {
-		c.report(err)
+		if !errors.Is(err, errShown) {
+			c.report(err)
+		}
 		return 1
 	}
 	return 0
 }
 
 type command struct {
+	ctx            context.Context // dev ends when it is done
 	stdout, stderr io.Writer
+	outputs        []os.FileInfo // the files among stdout and stderr: see writes
 	project        *project.Project
 	json, check    bool
-	position       int64 // of the journal of the data database, at the latest build or update
+	pages          *string // with status: what the addresses of the pages to list contain
 	addr, out      string
 	runtime        string
+	// quiet keeps the warnings of an update from being printed: status
+	// tells them in its answer.
+	quiet bool
 }
 
 // open opens the store of the project.
@@ -152,14 +188,20 @@ func (c *command) build() error {
 		return err
 	}
 	defer st.Close()
-	return c.rebuild(st)
+	_, report, err := c.rebuild(st)
+	if err != nil {
+		return err
+	}
+	return c.print(report, func() string { return summary("built", report) })
 }
 
-func (c *command) rebuild(st *store.Store) error {
+// rebuild compiles the project and computes every page. It returns the
+// compiled project once compiling succeeds, even if computing fails.
+func (c *command) rebuild(st *store.Store) (*compile.Result, *evaluate.Report, error) {
 	started := time.Now()
 	compiled, err := compile.Build(c.project)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	c.warn(compiled.Warnings)
 	compiledIn := time.Since(started)
@@ -167,28 +209,30 @@ func (c *command) rebuild(st *store.Store) error {
 	// the data database is read again.
 	report, err := evaluate.Run(c.project, compiled, st, evaluate.Options{Log: c.stderr, Whole: true})
 	if err != nil {
-		return err
+		return compiled, nil, err
 	}
 	c.warn(report.Warnings)
 	report.Time["compile"] = float64(compiledIn.Microseconds()) / 1000
 	report.Time["total"] += report.Time["compile"]
-	c.noted(report)
-	return c.print(report, func() string { return summary("built", report) })
+	return compiled, report, nil
+}
+
+// verb tells what an update did: it built the site when it compiled the
+// project.
+func verb(report *evaluate.Report) string {
+	if _, compiled := report.Time["compile"]; compiled {
+		return "built"
+	}
+	return "updated"
 }
 
 // warn tells what is worth knowing and does not stop the command.
-func (c *command) warn(warnings []string) {
+func (c *command) warn(warnings compile.Errors) {
+	if c.quiet {
+		return
+	}
 	for _, warning := range warnings {
 		fmt.Fprintln(c.stderr, "warning:", warning)
-	}
-}
-
-// noted keeps where the journal of the data database stood when the site
-// was brought up to date: development mode tells by it whether the data has
-// changed since.
-func (c *command) noted(report *evaluate.Report) {
-	if report.Data != nil {
-		c.position = report.Data.Position
 	}
 }
 
@@ -200,27 +244,11 @@ func (c *command) update() error {
 		return err
 	}
 	defer st.Close()
-	return c.renew(st)
-}
-
-func (c *command) renew(st *store.Store) error {
-	if changed, err := compile.Changed(c.project); err != nil {
-		return err
-	} else if changed {
-		fmt.Fprintln(c.stderr, "the project has changed since it was compiled: compiling it again")
-		return c.rebuild(st)
-	}
-	compiled, err := compile.Load(c.project)
+	_, report, err := c.renew(st)
 	if err != nil {
 		return err
 	}
-	report, err := evaluate.Run(c.project, compiled, st, evaluate.Options{Log: c.stderr, Check: c.check})
-	if err != nil {
-		return err
-	}
-	c.warn(report.Warnings)
-	c.noted(report)
-	if err := c.print(report, func() string { return summary("updated", report) }); err != nil {
+	if err := c.print(report, func() string { return summary(verb(report), report) }); err != nil {
 		return err
 	}
 	if len(report.Unseen) > 0 {
@@ -233,11 +261,34 @@ func (c *command) renew(st *store.Store) error {
 	return nil
 }
 
+// renew brings the site up to date as update does, and returns the
+// compiled project once compiling or loading it succeeds, even if
+// computing fails.
+func (c *command) renew(st *store.Store) (*compile.Result, *evaluate.Report, error) {
+	if changed, err := compile.Changed(c.project); err != nil {
+		return nil, nil, err
+	} else if changed {
+		fmt.Fprintln(c.stderr, "the project has changed since it was compiled: compiling it again")
+		return c.rebuild(st)
+	}
+	compiled, err := compile.Load(c.project)
+	if err != nil {
+		return nil, nil, err
+	}
+	report, err := evaluate.Run(c.project, compiled, st, evaluate.Options{Log: c.stderr, Check: c.check})
+	if err != nil {
+		return compiled, nil, err
+	}
+	c.warn(report.Warnings)
+	return compiled, report, nil
+}
+
 // print writes a report: as JSON for programs, in words for people.
 func (c *command) print(report any, words func() string) error {
 	if c.json {
 		encoder := json.NewEncoder(c.stdout)
 		encoder.SetIndent("", "  ")
+		encoder.SetEscapeHTML(false) // read by programs, never put into a page
 		return encoder.Encode(report)
 	}
 	_, err := fmt.Fprintln(c.stdout, words())
@@ -294,22 +345,33 @@ func (c *command) serve() error {
 	if err := pages.Ready(); err != nil {
 		return err
 	}
-	return c.listen(&server.Server{Pages: pages})
-}
-
-// listen answers requests until the process is stopped.
-func (c *command) listen(s *server.Server) error {
-	s.Search = server.NewSearch(c.project.Path(project.Output))
-	defer s.Search.Close()
-	s.Public = c.project.Path(project.Public)
-	s.Assets = c.project.Path(project.Output, compile.Assets)
-	s.Failed = func(err error) { fmt.Fprintln(c.stderr, "error:", err) }
-	listener, err := net.Listen("tcp", c.addr)
+	s := &server.Server{Pages: pages}
+	defer c.equip(s)()
+	listener, err := c.listen()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(c.stdout, "the site is at http://%s\n", listener.Addr())
 	return http.Serve(listener, s)
+}
+
+// equip gives a server the files and the searches of the project, and
+// returns what lets them go.
+func (c *command) equip(s *server.Server) func() {
+	s.Search = server.NewSearch(c.project.Path(project.Output))
+	s.Public = c.project.Path(project.Public)
+	s.Assets = c.project.Path(project.Output, compile.Assets)
+	s.Failed = func(err error) { fmt.Fprintln(c.stderr, "error:", err) }
+	return func() { s.Search.Close() }
+}
+
+// listen listens where the site is shown, and tells where that is.
+func (c *command) listen() (net.Listener, error) {
+	listener, err := net.Listen("tcp", c.addr)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(c.stdout, "the site is at http://%s\n", listener.Addr())
+	return listener, nil
 }
 
 // export writes the site as files.
@@ -334,24 +396,11 @@ func (c *command) export() error {
 	})
 }
 
-// report prints an error the way its kind deserves: a mistake in the
-// project with the lines around it, anything else as it is.
+// report prints an error the way its kind deserves, as status tells it: a
+// mistake in the project with the lines around it, anything else as it is.
 func (c *command) report(err error) {
-	var mistakes compile.Errors
-	var script *evaluate.ScriptError
-	switch {
-	case errors.As(err, &mistakes):
-		for _, mistake := range mistakes {
-			fmt.Fprintf(c.stderr, "error: %s\n%s", mistake, excerpt(c.project, mistake.Path, mistake.Line, mistake.Column))
-		}
-	case errors.As(err, &script):
-		fmt.Fprintf(c.stderr, "error: %s\n", script)
-		if len(script.Frames) > 0 {
-			at := script.Frames[0]
-			fmt.Fprint(c.stderr, excerpt(c.project, at.File, at.Line, at.Column))
-		}
-	default:
-		fmt.Fprintln(c.stderr, "error:", err)
+	for _, p := range problems(err) {
+		fmt.Fprint(c.stderr, "error: "+c.described(p))
 	}
 }
 

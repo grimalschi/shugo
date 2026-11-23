@@ -31,10 +31,11 @@ import (
 
 // The files a compiled project consists of, under the output folder.
 const (
-	Bundle  = "eval.mjs"     // the code of the project: renders the pages it is asked for
-	Site    = "site.json"    // the skeleton of the site: files, routes, the shell
-	Assets  = "assets"       // style sheets, published under AssetsURL
-	Sources = "sources.json" // what the project was compiled from
+	Bundle  = "eval.mjs"      // the code of the project: renders the pages it is asked for
+	Site    = "site.json"     // the skeleton of the site: files, routes, the shell
+	Assets  = "assets"        // style sheets, published under AssetsURL
+	Sources = "sources.json"  // what the project was compiled from
+	Warned  = "warnings.json" // what the compiler warned about
 )
 
 // AssetsURL is where the files of the Assets folder are published.
@@ -48,8 +49,9 @@ const searchModule = "shugo:search"
 type Result struct {
 	Site *skeleton.Site
 	// ID changes whenever the compiled project does.
-	ID       string
-	Warnings []string
+	ID string
+	// Warnings are what the compiler warned about, each at its place.
+	Warnings Errors
 }
 
 // Build compiles the project and writes the result under its output folder.
@@ -106,7 +108,7 @@ func Build(p *project.Project) (*Result, error) {
 			inIslands[file] = true
 		}
 	}
-	var warnings []string
+	var warnings Errors
 	for i, path := range paths {
 		site.Files = append(site.Files, skeleton.File{Path: path, Shared: bundled.shared[path], Contextual: bundled.contextual[path]})
 		static := bundled.shown[path] && !inIslands[path]
@@ -156,12 +158,19 @@ func Build(p *project.Project) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	for name, content := range map[string][]byte{Bundle: bundled.code, Bundle + ".map": bundled.smap, Site: data, Sources: sources} {
+	// The warnings are kept with what the compiler made: whoever asks how
+	// the site stands learns them without compiling it again.
+	warnings = append(warnings, bundled.warnings...)
+	warned, err := json.Marshal(warnings)
+	if err != nil {
+		return nil, err
+	}
+	for name, content := range map[string][]byte{Bundle: bundled.code, Bundle + ".map": bundled.smap, Site: data, Sources: sources, Warned: warned} {
 		if err := os.WriteFile(filepath.Join(output, name), content, 0o644); err != nil {
 			return nil, err
 		}
 	}
-	return &Result{Site: site, ID: digest(data, bundled.code), Warnings: append(warnings, bundled.warnings...)}, nil
+	return &Result{Site: site, ID: digest(data, bundled.code), Warnings: warnings}, nil
 }
 
 // A running server can still render a previously built store. Publish new
@@ -204,7 +213,13 @@ func Load(p *project.Project) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{Site: site, ID: digest(data, code)}, nil
+	result := &Result{Site: site, ID: digest(data, code)}
+	// A project compiled by an older Shugo has no warnings kept, and a
+	// damaged list of them is no reason not to show the site.
+	if warned, err := os.ReadFile(p.Path(project.Output, Warned)); err == nil {
+		json.Unmarshal(warned, &result.Warnings)
+	}
+	return result, nil
 }
 
 // sources is the list of what a project was compiled from: its templates,
@@ -548,7 +563,7 @@ type bundled struct {
 	// An island ends a chain, since what it imports is bundled apart.
 	shown    map[string]bool
 	styles   []style // the style sheets in the order they apply
-	warnings []string
+	warnings Errors
 	search   bool
 }
 
@@ -734,7 +749,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 	for _, message := range result.Warnings {
 		// A page without getStaticPaths is what most pages are.
 		if message.ID != "import-is-undefined" {
-			out.warnings = append(out.warnings, b.diagnoseAll([]api.Message{message}).Error())
+			out.warnings = append(out.warnings, b.warning(message))
 		}
 	}
 	if err := b.graph(result.Metafile, pages, out, compiled); err != nil {
@@ -925,6 +940,14 @@ func (b *builder) diagnoseAll(messages []api.Message) error {
 		errs = append(errs, b.diagnose(message))
 	}
 	return errs
+}
+
+// warning places a warning of the bundler as diagnose places an error.
+func (b *builder) warning(message api.Message) *Error {
+	if message.Location == nil {
+		return &Error{Message: message.Text}
+	}
+	return b.diagnose(message)
 }
 
 // diagnose turns a message of the bundler about a place in a file into an

@@ -8,6 +8,7 @@
 - The proposed `shugo init` command creates a sample project with `tsconfig.json`, editor types, and an authoring guide. It has been planned since November 21, 2026.
 - The `shugo check` command checks types and component props. The November 22 decision used bundled tooling. The November 23 decision made `svelte-check` and TypeScript dependencies of the `shugo` npm package.
 - The November 22 distribution plan covered GitHub releases, npm packages with platform binaries, and Homebrew. The November 23 decision standardized on an npm project dependency that ships with the module types. The packages are built locally. See [the Shugo npm package](#the-shugo-npm-package).
+- One command, `shugo status`, tells editors, coding agents, and people how the site stands: what stops it and what is worth knowing. Flags add more to the same answer, starting with the list of pages. `shugo dev` gives the same answer at `/_shugo/status`. This was decided on November 23, 2026, so that an editor's page menu and error banner do not depend on the internals of a framework. See [Status](#status) and [decision 61](decisions.md#61-shugo-status-how-made).
 
 ## Implemented, pending approval
 
@@ -17,15 +18,17 @@ shugo update [directory]    reevaluate content affected by data or project chang
 shugo serve  [directory]    serve pages on request
 shugo export [directory]    write site files, keeping later exports incremental
 shugo dev    [directory]    update, serve, and rebuild when files change
+shugo status [directory]    update, then report errors and warnings; list pages on request
 ```
 
 The directory is the site project. It defaults to the current directory.
 
 | Option | Behavior |
 | --- | --- |
-| `-json` | Print a JSON report for `build`, `update`, or `export`. |
+| `-json` | Print a JSON report for `build`, `update`, or `export`, or the status as JSON. |
 | `-check` | With `update`, reevaluate everything and report which pages changed despite reading no changed rows. |
-| `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, and `dev`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
+| `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
+| `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
 
@@ -40,6 +43,7 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 | `serve` | No | No | Pages from the store | No |
 | `export` | No | No | Files | No |
 | `dev` | On project source changes | Affected pages and blocks | Pages from the store | Yes, with browser reload |
+| `status` | On project source changes | Affected pages and blocks | The status | No; while `dev` runs, `dev` answers |
 
 `dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) explores reevaluating individual pages on request.
 
@@ -49,6 +53,7 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 - When project sources change, `shugo update` recompiles and reevaluates the site. The build records hashes of the input files and the Svelte version to identify stale output.
 - `shugo build` reevaluates the entire site. Use it when pages depend on data outside the project database.
 - `shugo serve` sees each completed update on the next request.
+- Run `shugo status` to learn whether the site is up to date and what stops it. Editors and agents read it with `-json`.
 
 ### Reports
 
@@ -91,6 +96,7 @@ JSON includes the same counts and step durations in milliseconds.
 - Each name list is limited to one thousand entries.
 - `rebuilt` means Shugo recompiled and reevaluated the project from scratch.
 - `shadowed` counts dynamic addresses taken by pages with literal filenames.
+- `warnings` lists what the evaluation warns about. Each warning has the fields of a [status](#status) warning.
 
 ### Errors
 
@@ -128,9 +134,87 @@ error: Cannot read properties of undefined (reading 'title')
 
 Node reports the precise location. Bun sometimes reports a neighboring line because it transforms the code before running it.
 
+### Status
+
+`shugo status` brings the site up to date as `shugo update` does. Then it reports what stops the site and what is worth knowing, each at its place in a file. It exits with status 1 when there are errors.
+
+```text
+$ shugo status
+error: undefined is not an object (evaluating 'product.seo.slug')
+  while computing getStaticPaths of src/pages/products/[slug].svelte
+  at src/pages/products/[slug].svelte:6:65
+     5 |   export function getStaticPaths() {
+     6 |     return products.map((product) => ({ params: { slug: product.seo.slug } }))
+       |                                                                 ^
+```
+
+With `-json`, the same answer is an object. An error or a warning has `file`, `line`, `column`, and `message` when Shugo knows them. An error in project code also has `while`, which names what was being computed, and `stack`, the places in project files the failure went through, innermost first. Other commands print errors the same way.
+
+```json
+{
+  "errors": [
+    {
+      "file": "src/pages/products/[slug].svelte",
+      "line": 6,
+      "column": 65,
+      "message": "undefined is not an object (evaluating 'product.seo.slug')",
+      "while": "getStaticPaths of src/pages/products/[slug].svelte",
+      "stack": [{ "file": "src/pages/products/[slug].svelte", "line": 6, "column": 65 }]
+    }
+  ],
+  "warnings": []
+}
+```
+
+Without errors, the command prints `ok` and the warnings. The warnings come from the compiler for the current files and from the latest evaluation of the whole site, such as the check of [shared components](components.md#shared-components).
+
+`-pages text` adds the pages whose address contains the text. For each route, the answer gives its file, the number of matching pages, and up to 100 of their addresses in order. `-pages /` covers every page. On a site with 100,000 products, a narrower text finds the rest.
+
+```text
+$ shugo status -pages /
+ok
+pages: 8 in 6 routes
+  /                 src/pages/index.svelte
+  /404              src/pages/404.svelte
+  /about            src/pages/about.svelte
+  /products/[slug]  src/pages/products/[slug].svelte, 3 pages
+    /products/cup
+    /products/jug
+    /products/tray
+  /robots.txt       src/pages/robots.txt.ts
+  /sitemap.xml      src/pages/sitemap.xml.ts
+```
+
+With `-json`, `-pages /products/` gives the products alone.
+
+```json
+{
+  "errors": [],
+  "warnings": [],
+  "pages": [
+    {
+      "route": "/products/[slug]",
+      "file": "src/pages/products/[slug].svelte",
+      "count": 3,
+      "paths": ["/products/cup", "/products/jug", "/products/tray"]
+    }
+  ]
+}
+```
+
+The answer describes the files and the data as they are when the status is requested. Nothing in it comes from an earlier state. While an error stops the site from being updated, the answer has no `pages`, because the store still holds the earlier site.
+
+An error in the project's files or data is given again without a new update until a file or the data changes. Any other failure, such as a JavaScript runtime that ended or a store that another command holds, is retried at the next request.
+
+While `shugo dev` runs for the project, `shugo status` asks it instead of updating the site itself. `shugo dev` gives the same answer at `/_shugo/status`, where `?pages=text` stands for `-pages text`. Before it answers, it brings the site up to date with the files and the data as they are at that moment, so a file written just before the request is included even if the watcher has not reported it yet. Sources outside the project folder count too, such as a package linked from elsewhere, which the watcher does not see. A data database put in place of the old one, as when it is restored from a copy, counts as changed data.
+
+After a code change, `shugo dev` evaluates the whole site, and the answer waits for that evaluation: about 15 seconds for 100,000 products. The [Live Reload proposal](../docs/proposals/live-reload.md) computes each page on request. With it, the list of pages would need only compilation and `getStaticPaths`.
+
 ### Development mode
 
 `shugo dev` watches the project except for `_build`, `node_modules`, and hidden files. It applies the same rules as `shugo update`. Source changes recompile and reevaluate the site. Database changes reevaluate the readers of changed rows. Other file changes reload open pages without reevaluation. See the [Live Reload proposal](../docs/proposals/live-reload.md) for potential improvements.
+
+`shugo dev` answers at `/_shugo/status` with the [status](#status) of the site. While it runs, it keeps its address and the project folder in `_build/dev.json` for `shugo status`, and it removes the file when it stops. It listens from the start, but every request waits until the first update ends, so a page never comes from the state the store held before. On an interrupt or `SIGTERM`, it stops without waiting for an update in progress.
 
 ### The Shugo npm package
 

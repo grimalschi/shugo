@@ -45,12 +45,15 @@ Svelte comes with the package shugo, of the one version Shugo is made for, and s
 shugo build     compile the project and compute every page
 shugo update    bring the site up to date after the data or the project changed
 shugo dev       update, serve at http://localhost:4321, update again on every change
+shugo status    update, then tell the errors and warnings; -pages TEXT lists the pages too
 shugo serve     serve the site: every page is built on request from what build and update computed
 shugo export    write the site as files into _build/dist; after the first time, only what changed
 shugo check     check the types and the props of components with svelte-check and TypeScript
 ```
 
 Run them through the package manager: `bunx shugo build`. Run `shugo build` after every change and read the errors and warnings: each names a file, a line and a column. Those of Svelte, accessibility warnings among them, end with a link to their page on svelte.dev.
+
+`shugo status` tells the same errors and warnings for the files and the data as they are now, or `ok` when nothing stops the site. While `shugo dev` runs, it asks `shugo dev` and does not compute the site again. `-json` gives the answer to programs, and `-pages TEXT` adds the pages whose address contains the text, with the file of each route.
 
 `shugo update` is for data that changed: it computes the pages and components that read a row of the data database which is not what it was, and nothing else. It takes tens of milliseconds, whatever the size of the site. If a file of the project changed, it compiles the project first and computes everything, so it is always safe to run. An update that fails changes nothing: the site stays as it was, and the next update meets the same changes again.
 

@@ -24,7 +24,7 @@ What is missing:
 
 - **The code has changed waiting for the whole site.** The page in the browser will only reboot when all pages have been calculated. In examples, this is a fraction of a second; on the store in 100,000, the products are about 15 s, although the developer looks at one page.
 - **Reload and pages that have not changed.** Changed the price of one product - all open tabs were reloaded.
-- **The error is visible only in the terminal.** The browser has an old page, and it is easy not to notice that the edit did not come.
+- **The error is visible only in the terminal.** The browser has an old page, and it is easy not to notice that the edit did not come. Since 23 November 2026, programs such as an editor read the error at its place from `shugo status` and `/_shugo/status` ([Status](../../spec/cli.md#status)); the page in the browser still shows nothing.
 - **Changed only styles - the page is rebooted entirely**, and before that the entire site is calculated: the style file is included in the collected project, and its change is considered a code change.
 - **Scrolling.** The browser usually returns it after the reboot itself, but not always: if the page changes height or loads longer.
 

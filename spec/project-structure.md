@@ -72,6 +72,8 @@ All fields are optional. Unknown field is an error.
 | `eval.mjs`, `eval.mjs.map` | the entire JS project for the computation phase, together with the server part of Svelte, and the source map |
 | `site.json` | project framework: files, routes, page shell, link to island styles and programs |
 | `sources.json` | from which files the project is assembled, with each hash, together with `src/site.html`; frame format, version of Svelte and build revision: `shugo update` understands that the project needs to be reassembled |
+| `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
+| `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
 | `assets/` | collected island styles and browser modules; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |

@@ -70,8 +70,9 @@ let on = $state(false)
 	}
 	var got []string
 	for _, warning := range compiled.Warnings {
-		if at := strings.Index(warning, " on a static page: "); at >= 0 {
-			got = append(got, warning[:at])
+		text := warning.Error()
+		if at := strings.Index(text, " on a static page: "); at >= 0 {
+			got = append(got, text[:at])
 		}
 	}
 	want := []string{
