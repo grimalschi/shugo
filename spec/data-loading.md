@@ -57,11 +57,25 @@ export async function since(moment: Date) {
 ```
 
 - `all()` is required: it returns every row the source has. `since(moment)` may be left out: it returns the rows changed after `moment`, a `Date`. A file exports these two and types only; anything else is an error, so that a misspelt `sinse` does not pass.
+- The rows come as a list, or one at a time: an async generator, `async function* all()`, yields them as the source gives them, page by page, and so may a generator or anything else `for await` walks, such as a stream or `iterate()` of SQLite. `shugo update` writes every row as it comes, so a table of millions of rows takes the memory of a page of its source.
 - A row is a plain object with an `id`, a text or a number, unique in the table. Its fields are the columns: text, numbers, `true` and `false`, `Date`, objects and lists. A column holds one kind of value in all rows; a row without a field leaves the column empty. No schema is written: the kinds come from the values.
 - A row with `deleted_at` is a row the source deleted: the table loses it, and the column `deleted_at` is not kept. In a table with `since()`, every row of both functions has `updated_at`.
 - A table is a file named `*.table.ts` or `*.table.js`, anywhere in `data/`; two files of one table are an error. Everything else there is the tables' own: the code they share, under any name, `data/cms.ts`, and the files they read, beside them. Folders group them as the project likes, by source or otherwise. Two tables that come from one request share a module: it runs once per update. The pages never import `data/`; they read the tables with `query`.
 - A JSON file beside its table is simply imported, `import products from "./products.json"`: the update bundles the tables anew every time, so the import reads the file as it is then, and only the rows that differ reach the database.
 - The files run in Bun or Node, the `runtime` of the project, in a process of their own and in the folder of the project, so `readFileSync("source/items.json")` reads a file beside it. They may wait: `await fetch(…)` is at home here. Keys of a source come from the environment.
+
+A table too large to hold yields its rows:
+
+```ts
+// data/orders.table.ts: every order, a page of the API at a time
+export async function* all() {
+  for (let page = 1; ; page++) {
+    const orders = await api("/orders", { page })
+    if (orders.length === 0) return
+    yield* orders.map(row)
+  }
+}
+```
 
 `shugo update` calls the tables first, then computes the pages:
 
@@ -72,10 +86,10 @@ shugo update -since 2026-11-23T12:00:00Z         since() from this moment, or -s
 shugo update -table products,categories          only these tables, by commas or by repeating the option
 ```
 
-- Without `-since`, every table gives all its rows: new ones are added, changed ones changed, and a row the list lacks is removed. With `-since`, a table that has `since()` gives only its changes; a table without it, or one never synced, gives all its rows.
+- Without `-since`, every table gives all its rows: new ones are added, changed ones changed, and a row it does not give is removed. With `-since`, a table that has `since()` gives only its changes; a table without it, or one never synced, gives all its rows.
 - `-since last` is the latest `updated_at` or `deleted_at` the table has given, less a minute, by the clock of the source: a row that comes again unchanged changes nothing. A moment given to `-since` goes to the tables as it is, for repairs.
 - Only the rows that differ from what the data database holds are written, in one transaction, so the journal gets exactly the changes and the update computes only what read them. A failure of a table, or a row that breaks the rules, leaves the data and the site as they were.
-- A list from `all()` that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than one that lost its records. `-allow-removal` lets it.
+- An `all()` that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than one that lost its records. `-allow-removal` lets it.
 - A file of `data/` that is removed takes its table with it at the next update of every table.
 - `shugo build` and `shugo dev` do not call the tables: build computes the site from the database as it is, and dev computes again when an update changes the database.
 - When to update is decided outside Shugo: cron, CI, a receiver of webhooks or a person runs `shugo update`. An update that starts while another runs waits for it.

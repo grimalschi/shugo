@@ -15,11 +15,12 @@ The decisions of the author of the project, 23 November 2026:
 - **A table is marked.** A file of `data/` whose name ends with `.table.ts` or `.table.js` is a table named after it, at any depth, as `.island.svelte` marks an island: `data/products.table.ts` is the table `products`. Everything else in `data/` is the tables' own: the code they share, under any name, and the files they read, beside them; folders group them as the project likes. Two files of one table are an error. Two tables that come from one request share a module, which runs once per update. A JSON file beside its table is imported, and an update reads it anew, since it bundles the tables every time.
 - **The database is Shugo's.** A project with tables keeps its data database in `_build/data.db`, as it keeps the store. The setting `data` of `shugo.json` is called `database` and names a database that another program writes; the old name is an error that says so.
 - **`all` and `since`.** A file exports two functions. `all()` returns all the rows of the table and is required. `since(moment)` returns only the rows changed after `moment`, a `Date`, and is optional. Every row has an `id`. A file that exports anything else but types is an error, so that a misspelt `sinse` does not pass unnoticed.
+- **Rows may come one at a time.** `all()` and `since()` return a list, or give their rows one at a time: an async generator that reads its source page by page, a generator, or anything `for await` walks, such as a stream or `iterate()` of SQLite. Shugo writes every row as it comes and reads the journal a batch at a time, so an update of any size takes the memory of a page of the source, not of the table: a gigabyte went through Bun in 84 MB and Go in 56 MB ([Memory](../data-adapter.md#memory)). *Decided later the same day: "generators are fine".*
 - **A table with `since` carries dates.** Every row that either function of such a table returns has `updated_at`: by it Shugo remembers where the table stands, after `all()` too.
 - **`deleted_at` deletes.** A row with `deleted_at` is a deleted row, from either function: Shugo removes it, and the column `deleted_at` is not kept. The field is optional. When a source does not tell of deletions, the rows it deleted go away with the next `all()`.
 - **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
 - **Where the moment comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the table has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. `since()` filters in its own request to the source: `updated_at > moment`, and also `deleted_at > moment` when deleting a record does not change its `updated_at`.
-- **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the update. The types of `query` are the rows that `all()` returns, without `deleted_at`. TypeScript cannot list the files of a folder, so Shugo writes these types into a small file of its own, a line per table, and keeps it current in `update`, `dev` and `check`. A function may still check the answer of its source with a schema library.
+- **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the update. The types of `query` are the rows that `all()` gives, without `deleted_at`. TypeScript cannot list the files of a folder, so Shugo writes these types into a small file of its own, a line per table, and keeps it current in `update`, `dev` and `check`. A function may still check the answer of its source with a schema library.
 - **A file gone, its table gone.** When a file of `data/` is removed, its table goes at the next update, as a page goes with its file. Tables that something else writes are not touched.
 
 The command:
@@ -139,7 +140,7 @@ SQLite has no type for dates: a date is kept as text or as a number, and its dat
 
 ### Done, pending approval
 
-On 23 November 2026, the same day as the decisions, `shugo update` learnt to sync the tables of `data/`, as [Data adapter](../data-adapter.md) describes: bundled by esbuild and run in a process of their own; rows checked and laid into a staging database; applied in one transaction, only the rows that differ, so the journal gets exactly the changes; `-since`, `-table`, `-allow-removal`; a lock, so that two updates do not run at once. A full list that would remove more than ten rows and more than half of a table stops the update unless `-allow-removal` lets it, as proposed below; the author has not approved it yet.
+On 23 November 2026, the same day as the decisions, `shugo update` learnt to sync the tables of `data/`, as [Data adapter](../data-adapter.md) describes: bundled by esbuild and run in a process of their own; rows checked and laid into a staging database; applied in one transaction, only the rows that differ, so the journal gets exactly the changes; `-since`, `-table`, `-allow-removal`; a lock, so that two updates do not run at once. A full list that would remove more than ten rows and more than half of a table stops the update unless `-allow-removal` lets it, as proposed below; the author has not approved it yet. Later the same day the tables learnt to yield their rows one at a time, and the update to read the journal a batch at a time, so a gigabyte goes through Bun and Go in under 90 MB each ([Memory](../data-adapter.md#memory)).
 
 The examples catalog, search and inside take their data the way sites will: each has a source of its own — the database of a shop with `updated_at` and `deleted_at`, JSON files — and `data/` reads it. The catalog stand changes the shop's database and runs `shugo update -since last`. With 100,000 products, all 21 changes computed what they should, and the site exported step by step matched the one built from scratch, file for file ([results](../../examples/catalog/README.md#results)).
 
@@ -148,12 +149,15 @@ The examples catalog, search and inside take their data the way sites will: each
 - **Forgetting a table's moment when its code changes.** When the file of a table changes, or a module it imports, as esbuild tells, Shugo forgets the moment of that table, and the next `-since last` calls its `all()`: rows synced before may lack a field the new code gives.
 - **A page that imports `data/`** for more than its types is an error of the build: pages read the tables with `query`.
 - **`query` gives back what the table gave:** `true` and `false`, `Date`, objects and lists. It gives 1, 0 and text now.
-- **The types of `query` from `data/`**, in a file of types Shugo writes, a line per table. Checked with TypeScript 5.9.3: with the file, `query` knows the tables and their rows; without it, as in a project without tables, any table and any row pass. The package `shugo` finds it through a path that falls back to its own file of no tables.
+- **The types of `query` from `data/`**, in a file of types Shugo writes, a line per table. Checked with TypeScript 5.9.3: with the file, `query` knows the tables and their rows; without it, as in a project without tables, any table and any row pass. The package `shugo` finds it through a path that falls back to its own file of no tables. `Rows` takes the row out of a list, a promise of one, a generator and an async generator alike.
 
   ```ts
   // written by shugo
+  type Rows<F extends (...args: any) => any> =
+    Awaited<ReturnType<F>> extends AsyncIterable<infer Row> | Iterable<infer Row> ? Omit<Row, "deleted_at"> : never
+
   export interface Tables {
-    products: Omit<Awaited<ReturnType<typeof import("../../data/products.table").all>>[number], "deleted_at">
+    products: Rows<typeof import("../../data/products.table").all>
   }
   ```
 
