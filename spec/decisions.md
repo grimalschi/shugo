@@ -2,7 +2,7 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
-Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence.
+Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages.
 
 ## 1. Data loading and expression are counted together, Go compares the result
 
@@ -408,6 +408,8 @@ Compiler Svelte 5.59.1 was sewn into Shugo and before. Now its server part is al
 
 and another component, which was transferred to `bind:`. The layout is rendered separately from the page, so its context does not reach the page, and the names of `$props.id()` in it begin with the number of his file: `b3-s1`.
 
+**Changed by the decision of the author of the project 23 November 2026:** a component that takes the context of Svelte is rendered in place only where its place gives it a context or a snippet, and is shared elsewhere ([59](#59-a-component-that-takes-the-context-of-svelte-is-shared-where-its-place-gives-none)).
+
 **Why not.** The shared block is rendered once, separately from the places where it stands. The context would give it components around — they are not with a separate render. `$props.id()` counts components that were previously rendered on the page there is no such account in the common block, and one name would appear on the page twice. The `<select>` value marks the selected `<option>`, and the `<option>` from the snippet is written elsewhere. Through `bind:`, the component writes to the one who showed it, and this will not happen with a separate render. Before Svelte, these funds were not in Shugo.
 
 ## 43. Render shared-block snippets separately
@@ -476,6 +478,8 @@ The only difference from Svelte is that the layout context does not reach the pa
 
 **Waiting for approval.** The author of the project decided that the component Svelte from the package npm is still a bug with a hint. The assembly recognizes it as follows: the import path ends on `.svelte` or `package.json` packet in `node_modules` calls the components of Svelte a `"svelte"` field or a `"svelte"` condition in `"exports"`. So the component packages declare themselves for SvelteKit and Vite. The package that gives both components and ordinary code is also a mistake: what exactly is taken from it, the assembly does not disassemble.
 
+**Changed by the decision of the author of the project 23 November 2026:** a page shows the components of packages, and nothing is told of them at the import ([58](#58-components-of-packages-in-pages-how-made)). Below — as it was.
+
 **Why not.** The build package code does not compile, and such a component fell when calculating: on Bun - page, on Node - the whole process, without a hint.
 
 *22 November 2026 year verification moved to where the assembler allows the import of the package: component is the path it found, on `.svelte`, or the package whose `package.json` names components. In the islands, the components of the packages work: the island compiles the same Svelte.*
@@ -507,7 +511,7 @@ The author of the project decided to intentionally ban `await` at the top level 
 - An error while the site code is loaded goes to Go just like a page error: it is caught by the `uncaughtException` handler, and Bun, and Node calls it for an error at the top of the module. Previously, the process was just completed, and Go wrote that it ended before the site is computed.
 - The error `ENOENT`, whose innermost place is in the package, gets a hint: the package reads the file next to its code, and the code is now in `_build/`.
 - esbuild's message about a file it can't assemble, `No loader is configured for ".node" files`, gets a prompt to take a packet on one JavaScript.
-- In the islands, the same checks are made except for the components: the islands compile them.
+- In the islands, the same checks are made except for the components: the islands compile them. *Since 23 November 2026 the pages compile them too ([58](#58-components-of-packages-in-pages-how-made)).*
 - Build revision - 6: A project assembled when packages were taken from `node_modules` when computed is reassembled once.
 
 **Why not.** So there's only one page. Svelte: `getContext` the package sees the context of the page, and the package `svelte/store` works without package `svelte` in the project. The missing package is at the assembly, at the place of import, and not at calculation. Changes to packages are visible as accurately as changes to the project code. Checked on Bun and NodeCommonJS Package `require` and `__dirname`Package with `getContext` and `svelte/store` Next to a stranger `svelte` the City of London `node_modules`, missing package, package under Svelte 4, native code, reading your file.
@@ -539,3 +543,46 @@ The author of the project decided to intentionally ban `await` at the top level 
 - Build revision — 7: a project assembled by the insewable Svelte is reassembled once.
 
 **Why not.** One copy Svelte for the project - the same for assembly, editor and type checking - and there is no other code in the program. The package manager in the project is always: through it is put herself Shugo. Verified 23 November 2026 Year: Shop Pages 10,000 goods matched byte per byte with those that were given by the program with stitched Svelte, all 10,452; first assembly of the store on 100,000 goods, the same 15 s; Linux program - 16.7 MB instead of 18.5. `bun add shugo` the Archives Svelte, `svelte-check` and TypeScript, `bunx shugo build` I have a website, and `bunx shugo check` Found a fake error and comes out with a code 1.
+
+## 58. Components of packages in pages: how made
+
+**Waiting for approval.** On 23 November 2026 the author of the project decided that a page shows the Svelte components of npm packages, as an island does, once the costs were laid out: "let's do it". The author also asked why the build would compile the 2,250 icons of `@lucide/svelte` to show one: the build compiles only the components the code uses. Details:
+
+- The Svelte of the `shugo` package compiles a `.svelte` file of a package for the server as it compiles a template, with `css: "external"`. Svelte tells by the file whether it is written with runes, as `sv create` sets SvelteKit up: runes are forced on the project's own files alone. Shugo's checks of templates do not apply to the file, and Svelte's warnings about it are not shown: the site cannot change it. An island compiles the components of packages the same way, and one written for Svelte 4 turns on `svelte/internal/flags/legacy` in the browser.
+- A component of a package is rendered in place, in the block of the component that shows it, and is never a shared block of its own. What Svelte reads of it counts for the component that shows it, as for a module it imports: `$props.id()` and a snippet inside `<select>` keep that component in place, and the context of Svelte keeps it in place where its place gives a context ([59](#59-a-component-that-takes-the-context-of-svelte-is-shared-where-its-place-gives-none)). Its styles go into the style sheet of the site.
+- The bundler takes the exports of packages by the condition `svelte` too: the template of a package of SvelteKit gives its components by `svelte` alone, and Vite takes them so.
+- Svelte compiles only the files of packages the code uses. esbuild loads every file that a module of a package names, `export { default as Star } from "./star.svelte"` 2,250 times over, and drops what the code does not use only afterwards. So a file of a package that Svelte compiles is first loaded as a module that takes all from an external one, and the `sideEffects` of its package tell esbuild whether to drop it, as they would of the compiled file. The build runs again with the files whose external modules the output kept, and with the files of their packages that they import by relative paths, until the output keeps none. The builds share one esbuild context, which keeps what it parsed. A package without `"sideEffects": false`, or a pattern that leaves its `.svelte` files out, keeps every component that is named, and they are all compiled, as before.
+- A component the code does not use is not compiled: one that does not compile does not stop the build, and it is no source of the build.
+- A mistake the bundler finds in the code compiled from a component of a package is told at its place in the `.svelte` file.
+- An import of `$app/…`, `$env/…`, `$service-worker` or `$lib/…` is an error: Shugo is not SvelteKit. From a package, the error names the package as made for SvelteKit; in the project, `$lib/x` is told to be `@/lib/x`.
+- `shugo update` hashes the sources of the build several at once: a package of icons brings thousands.
+- The format of the skeleton is 9, see [59](#59-a-component-that-takes-the-context-of-svelte-is-shared-where-its-place-gives-none): a project built before is built again once.
+
+**Why not.** A page could not show a component of a package while an island could: the ban only meant that this was not done yet ([52](#52-how-the-assembly-recognizes-package-components)). Measured on 23 November 2026 with `@lucide/svelte` 1.78.0 on Bun, on a machine under other load:
+
+| | Every loaded component compiled | Only the used ones |
+| --- | ---: | ---: |
+| A page with `import { Star } from "@lucide/svelte"`, build | 3.5 s | 0.7–1.0 s |
+| The same with `import Star from "@lucide/svelte/icons/star"` | 0.22 s | 0.25–0.5 s |
+| An island with `import { Star } from "@lucide/svelte"`, build | 7.7 s | 1.2–1.3 s |
+| `shugo update` with nothing changed, after the page with the first import | 70 ms, 4,600 sources | 23 ms, 2,500 sources |
+
+Two components of the package are compiled for the page, the icon and the component it shows. What the first import still costs is two runs of esbuild over the 4,700 files the package names; the second import takes one run more than before, which finds that the icon is used.
+
+## 59. A component that takes the context of Svelte is shared where its place gives none
+
+**Waiting for approval.** On 23 November 2026 the author of the project decided it together with [58](#58-components-of-packages-in-pages-how-made): every icon of `@lucide/svelte` takes its defaults from the context of Svelte, which `setLucideProps` sets, and by [42](#42-shared-components-do-not-use-context-or-propsid) any component that showed an icon was rendered in place. The author asked why the context gets in the way. Details:
+
+- The build marks as `contextual` in the skeleton a component that takes the context of Svelte, itself, through a component of a package it shows or through a module it imports, and that depends on its place by nothing else: neither `page` nor `$props.id()` nor a snippet inside `<select>`.
+- At a call of such a component, the runtime keeps it apart as a shared block when the place has no context, `getAllContexts()` is empty, and gives it no snippet. Elsewhere it is rendered in place, as before.
+- A shared block is rendered without a context, so a component that takes the context and is shown by a shared block where nothing set a context is a shared block of its own.
+
+**Why not.** A shared block is rendered apart, without a context. Where the place has no context either, the component shows apart the HTML it shows in place. A snippet is left out because the component may set a context that the snippet reads: `<Tabs>` with `setContext` shows its `children`, and a `<Tab>` in them reads it, which a snippet rendered apart would not see. Measured on the catalog of 10,000 products, with a Lucide star on every product card:
+
+| | Without the icon | The icon, by 42 | The icon, now |
+| --- | ---: | ---: | ---: |
+| Shared blocks | 10,009 | 8 | 10,009 |
+| A change of one price computes | 1 page and 1 card | 7 pages | 1 page and 1 card |
+| `store.db` | 17.4 MB | 55.4 MB | 25.5 MB |
+
+The 8 MB the icon adds are its SVG in every card. With `setLucideProps({ size: 8 })` on a page, the card on that page is rendered in place, with the size from the context, as in Svelte. `TestContextIsSharedWhereThePlaceGivesNone` and `TestComponentsOfPackages` check both.

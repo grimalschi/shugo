@@ -99,13 +99,14 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	options.AssetNames = "island-file-[name]-[hash]"
 	options.Splitting = true
 	options.Loader = assetLoaders
-	options.Plugins = []api.Plugin{b.sveltePlugin(browserSources, true)}
-	browser := api.Build(options)
+	browserCompiled := map[string]bool{} // see lazily
+	options.Plugins = []api.Plugin{b.sveltePlugin(browserSources, true, browserCompiled)}
+	browser := lazily(options, browserCompiled)
 	web, err := islandMetadata(browser)
 	if err != nil {
 		return nil, err
 	}
-	out := &islandOutput{names: map[string]islandEntry{}, assets: browser.OutputFiles, files: web.inputs(), warnings: islandWarnings(browser.Warnings)}
+	out := &islandOutput{names: map[string]islandEntry{}, assets: browser.OutputFiles, files: web.inputs(b, browserCompiled), warnings: islandWarnings(browser.Warnings)}
 	for file, entry := range web.Outputs {
 		const prefix = "shugo-island:shugo-island-entry:"
 		if path, ok := strings.CutPrefix(entry.EntryPoint, prefix); ok {
@@ -126,8 +127,9 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	options.EntryPoints = []string{serverEntry}
 	options.Platform = api.PlatformNode
 	options.Outfile = b.project.Path(project.Output, "island-eval.mjs")
-	options.Plugins = []api.Plugin{b.sveltePlugin(serverSources, false)}
-	server := api.Build(options)
+	serverCompiled := map[string]bool{} // see lazily
+	options.Plugins = []api.Plugin{b.sveltePlugin(serverSources, false, serverCompiled)}
+	server := lazily(options, serverCompiled)
 	ssr, err := islandMetadata(server)
 	if err != nil {
 		return nil, err
@@ -140,7 +142,7 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.files = append(out.files, ssr.inputs()...)
+	out.files = append(out.files, ssr.inputs(b, serverCompiled)...)
 	slices.Sort(out.files)
 	out.files = slices.Compact(out.files)
 	return out, nil
@@ -151,7 +153,7 @@ const noShugo = "__shugo_island_runtime_unavailable_3ef1b7c4__"
 func (b *builder) islandOptions() api.BuildOptions {
 	return api.BuildOptions{
 		Bundle: true, Format: api.FormatESModule, Target: api.ESNext, Charset: api.CharsetUTF8,
-		Conditions: []string{"production"}, // Svelte and packages without what only runs in development
+		Conditions: conditions,
 		Alias:      map[string]string{"@": b.project.Path(project.Source)}, Define: map[string]string{"Shugo": noShugo},
 		AbsWorkingDir: b.project.Root, LegalComments: api.LegalCommentsNone, Metafile: true, LogLevel: api.LogLevelSilent,
 		MinifyIdentifiers: true, MinifySyntax: true, MinifyWhitespace: true,
@@ -160,8 +162,10 @@ func (b *builder) islandOptions() api.BuildOptions {
 
 // sveltePlugin has Svelte compile the graph of an island, for the browser
 // or for the server, ordinary components it shares with pages included; the
-// modules of Svelte come from the package svelte the build runs.
-func (b *builder) sveltePlugin(entries map[string]string, client bool) api.Plugin {
+// modules of Svelte come from the package svelte the build runs. compiled
+// are the files of packages that Svelte compiles which the build takes in,
+// see lazily.
+func (b *builder) sveltePlugin(entries map[string]string, client bool, compiled map[string]bool) api.Plugin {
 	return api.Plugin{Name: "shugo-svelte", Setup: func(build api.PluginBuild) {
 		rejectOldTemplates(build)
 		b.sveltePackage.Runtime(build, client)
@@ -171,7 +175,8 @@ func (b *builder) sveltePlugin(entries map[string]string, client bool) api.Plugi
 		build.OnResolve(api.OnResolveOptions{Filter: `^shugo(:|$)`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			return api.OnResolveResult{}, fmt.Errorf("Svelte islands cannot import %s: pass data through JSON props or an endpoint", args.Path)
 		})
-		b.checkPackages(build, false)
+		b.checkPackages(build)
+		leaveOut(build)
 		build.OnLoad(api.OnLoadOptions{Filter: `^shugo-island-entry:`, Namespace: "shugo-island"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			contents := entries[args.Path]
 			return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: b.project.Root}, nil
@@ -186,6 +191,9 @@ func (b *builder) sveltePlugin(entries map[string]string, client bool) api.Plugi
 			return api.OnLoadResult{Contents: &part.CSS, Loader: api.LoaderCSS, ResolveDir: filepath.Dir(path)}, nil
 		})
 		build.OnLoad(api.OnLoadOptions{Filter: `\.svelte(\.js|\.ts)?$`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			if stand, ok := later(args.Path, compiled); ok {
+				return stand, nil
+			}
 			return b.svelteLoad(args.Path, client)
 		})
 		if !client {
@@ -198,8 +206,9 @@ func (b *builder) sveltePlugin(entries map[string]string, client bool) api.Plugi
 }
 
 // islandPart compiles a component or a module with runes of the graph of an
-// island, once for both bundles. Svelte reads JavaScript alone, so a
-// .svelte.ts file loses its types first.
+// island, once for both bundles and all the builds of lazily. Svelte reads
+// JavaScript alone, so a .svelte.ts file loses its types first. One of a
+// package is compiled as the package has it: see CompileIsland.
 func (b *builder) islandPart(path string) (*svelte.IslandCode, error) {
 	rel := b.relative(path)
 	b.islands.mu.Lock()
@@ -232,7 +241,8 @@ func (b *builder) compileIslandPart(path, rel string) (*svelte.IslandCode, error
 	if err != nil {
 		return nil, err
 	}
-	return compilers.CompileIsland(rel, source, !strings.HasSuffix(path, ".svelte"))
+	pkg, _ := project.PackageOf(path)
+	return compilers.CompileIsland(rel, source, !strings.HasSuffix(path, ".svelte"), pkg != "")
 }
 
 func (b *builder) svelteLoad(path string, client bool) (api.OnLoadResult, error) {
@@ -280,10 +290,12 @@ type islandMeta struct {
 	}
 }
 
-func (m *islandMeta) inputs() []string {
+// inputs are the files a build of islands took in: those of the framework
+// are not files, and those later stood for are not taken in.
+func (m *islandMeta) inputs(b *builder, compiled map[string]bool) []string {
 	var files []string
 	for file := range m.Inputs {
-		if !strings.Contains(file, ":") {
+		if !strings.Contains(file, ":") && !b.leftOut(file, compiled) {
 			files = append(files, file)
 		}
 	}

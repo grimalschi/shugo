@@ -268,8 +268,8 @@ function endless(file) {
 // A prop of bind: is read and written through the component: it is not a
 // value.
 function share(file, props) {
-  const { path, shared } = site.files[file];
-  if (!shared) return null;
+  const { path, shared, contextual } = site.files[file];
+  if (!shared && !contextual) return null;
   const slots = props.$$slots;
   const values = [];
   const given = [];
@@ -289,6 +289,10 @@ function share(file, props) {
     if (value !== null && type !== "string" && type !== "boolean" && !(type === "number" && Number.isFinite(value))) return null;
     values.push(name);
   }
+  // A component that takes the context of Svelte is rendered apart without
+  // one: it shows the same only where the place gives it none, and no
+  // snippet, which it would show inside the context it sets.
+  if (contextual && (given.length > 0 || getAllContexts().size > 0)) return null;
   return { name: nameOf(path, props, values, given), given };
 }
 

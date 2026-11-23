@@ -8,9 +8,12 @@
 //                                   what Shugo needs to know of the file
 //   { path, source, module }        a module with runes, a .svelte.js file:
 //                                   its code for a server
+//   { path, source, library }       a component of a package of npm: as a
+//                                   template, without Shugo's checks
 //   { path, source, island }        a component of an island, or a module
 //                                   with runes when module is set too: its
-//                                   code for the browser and for the server
+//                                   code for the browser and for the server;
+//                                   with library, one of a package of npm
 //   { path, source, lower }         the server code of an island bound to a
 //                                   request: the program Go builds its HTML
 //                                   by, see island-program.mjs
@@ -62,6 +65,35 @@ function compileTemplate(path, input) {
   };
 }
 
+// compileLibrary compiles a component of a package of npm for the server.
+// It is the package's own: Svelte tells by the file whether it is written
+// with runes, as SvelteKit leaves it to the packages, and Shugo neither
+// checks it nor warns of it, since the site cannot change it. What Shugo
+// needs to know of where it may be shown is read as of a template.
+function compileLibrary(path, input) {
+  const source = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  let result;
+  try {
+    result = svelte.compile(source, {
+      filename: path,
+      generate: 'server',
+      css: 'external',
+      modernAst: true,
+      discloseVersion: false,
+    });
+  } catch (error) {
+    if (!Array.isArray(error?.position)) throw error;
+    return { errors: [problem(source, error.position[0], error.message)] };
+  }
+  return {
+    code: result.js.code,
+    map: JSON.stringify(result.js.map),
+    css: result.css?.code ?? '',
+    warnings: [],
+    facts: new Look(source, result.ast).facts,
+  };
+}
+
 // compileModule compiles a module with runes for the server.
 function compileModule(path, source) {
   let result;
@@ -80,15 +112,17 @@ function compileModule(path, source) {
 
 // compileIsland compiles a component of an island, or a module with runes,
 // for the browser and for the server, with the same options as a template.
-// Its styles come from the code for the browser.
-function compileIsland(path, source, module) {
+// Its styles come from the code for the browser. A file of a package of npm,
+// library, is compiled as compileLibrary has it: with runes or without, by
+// the file, and without warnings.
+function compileIsland(path, source, module, library) {
   let client, server;
   try {
     if (module) {
       client = svelte.compileModule(source, { filename: path, generate: 'client' });
       server = svelte.compileModule(source, { filename: path, generate: 'server' });
     } else {
-      const options = { filename: path, css: 'external', runes: true, discloseVersion: false };
+      const options = { filename: path, css: 'external', discloseVersion: false, ...(library ? {} : { runes: true }) };
       client = svelte.compile(source, { ...options, generate: 'client' });
       server = svelte.compile(source, { ...options, generate: 'server' });
     }
@@ -101,7 +135,7 @@ function compileIsland(path, source, module) {
     server: server.js.code,
     map: JSON.stringify(server.js.map),
     css: client.css?.code ?? '',
-    warnings: client.warnings.map((w) => problem(source, w.position?.[0] ?? 0, w.message)),
+    warnings: library ? [] : client.warnings.map((w) => problem(source, w.position?.[0] ?? 0, w.message)),
   };
 }
 
@@ -376,8 +410,9 @@ function walk(node, visit) {
 const reply = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 reply({ ready: true });
 for await (const line of createInterface({ input: process.stdin })) {
-  const { path, source, module, island, lower: program } = JSON.parse(line);
+  const { path, source, module, island, library, lower: program } = JSON.parse(line);
   if (program) reply(lower(source));
-  else if (island) reply(compileIsland(path, source, module));
+  else if (island) reply(compileIsland(path, source, module, library));
+  else if (library) reply(compileLibrary(path, source));
   else reply(module ? compileModule(path, source) : compileTemplate(path, source));
 }

@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/evanw/esbuild/pkg/api"
 
@@ -98,7 +99,7 @@ func Build(p *project.Project) (*Result, error) {
 	}
 	var warnings []string
 	for i, path := range paths {
-		site.Files = append(site.Files, skeleton.File{Path: path, Shared: bundled.shared[path]})
+		site.Files = append(site.Files, skeleton.File{Path: path, Shared: bundled.shared[path], Contextual: bundled.contextual[path]})
 		warnings = append(warnings, b.units[i].warnings()...)
 	}
 	for _, path := range b.modules {
@@ -298,12 +299,30 @@ func Changed(p *project.Project) (bool, error) {
 	if !slices.Equal(templates, compiled.Templates) || !slices.Equal(modules, compiled.Modules) {
 		return true, nil
 	}
-	for name, hash := range compiled.Files {
-		if hashFile(p.Path(filepath.FromSlash(name))) != hash {
-			return true, nil
-		}
+	// The files are read several at once: a package of icons brings
+	// thousands.
+	type file struct{ name, hash string }
+	files := make(chan file)
+	var differ atomic.Bool
+	var group sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		group.Go(func() {
+			for f := range files {
+				if !differ.Load() && hashFile(p.Path(filepath.FromSlash(f.name))) != f.hash {
+					differ.Store(true)
+				}
+			}
+		})
 	}
-	return false, nil
+	for name, hash := range compiled.Files {
+		if differ.Load() {
+			break
+		}
+		files <- file{name, hash}
+	}
+	close(files)
+	group.Wait()
+	return differ.Load(), nil
 }
 
 func digest(parts ...[]byte) string {
@@ -334,8 +353,13 @@ type builder struct {
 	// islands are the parts of the graphs of the islands Svelte compiled.
 	islands islandParts
 	// packages are what the build has read of the packages of npm the code
-	// imports.
-	packages npmPackages
+	// imports, and libraries the components of packages Svelte compiled
+	// for the pages, by their paths from the root of the project.
+	packages  npmPackages
+	libraries sync.Map
+	// loaded are the components of packages and the modules with runes
+	// Svelte compiled for the pages, as the bundler takes them.
+	loaded loadedFiles
 }
 
 // roleOf tells what a file is by where it lies.
@@ -508,6 +532,7 @@ type bundled struct {
 	code, smap []byte
 	files      []string        // the files of the project that went into the bundle
 	shared     map[string]bool // which files can be computed once for all pages
+	contextual map[string]bool // which can, where the place gives them no context
 	styles     []style         // the style sheets in the order they apply
 	warnings   []string
 	search     bool
@@ -546,6 +571,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 	}
 	fmt.Fprintf(&entry, "await run([%s]);\n", strings.Join(table, ", "))
 
+	compiled := map[string]bool{} // see lazily
 	plugin := api.Plugin{Name: "shugo", Setup: func(build api.PluginBuild) {
 		rejectOldTemplates(build)
 		// A layout wraps the pages of its folder by itself; the entry
@@ -620,6 +646,14 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			id, known := b.ids[rel]
 			switch {
 			case known:
+			case args.Suffix == "":
+				if name, _ := project.PackageOf(args.Path); name != "" {
+					if stand, ok := later(args.Path, compiled); ok {
+						return stand, nil
+					}
+					return b.library(args.Path)
+				}
+				fallthrough
 			case !strings.HasPrefix(rel, project.Source+"/"):
 				return api.OnLoadResult{}, fmt.Errorf("%s lies outside %s/: the templates of a project are in %s/, components in %s/components/", rel, project.Source, project.Source, project.Source)
 			default:
@@ -636,9 +670,13 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
 		})
 		build.OnLoad(api.OnLoadOptions{Filter: `\.svelte\.(js|ts)$`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			if stand, ok := later(args.Path, compiled); ok {
+				return stand, nil
+			}
 			return b.runeModule(args.Path)
 		})
-		b.checkPackages(build, true)
+		b.checkPackages(build)
+		leaveOut(build)
 		// Style sheets do not go into JavaScript: they are collected and
 		// built into a file of their own.
 		build.OnLoad(api.OnLoadOptions{Filter: `\.css$`}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
@@ -646,14 +684,14 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			return api.OnLoadResult{Contents: &empty, Loader: api.LoaderJS}, nil
 		})
 	}}
-	result := api.Build(api.BuildOptions{
+	result := lazily(api.BuildOptions{
 		EntryPoints:   []string{"shugo:entry"},
 		Bundle:        true,
 		Format:        api.FormatESModule,
 		Platform:      api.PlatformNode,
 		Target:        api.ESNext,
 		Charset:       api.CharsetUTF8,
-		Conditions:    []string{"production"}, // Svelte and packages without what only runs in development
+		Conditions:    conditions,
 		External:      []string{"bun:sqlite"}, // built into Bun; Node has node:sqlite
 		Alias:         map[string]string{"@": filepath.Join(root, project.Source)},
 		Plugins:       []api.Plugin{plugin},
@@ -664,7 +702,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 		Metafile:      true,
 		Write:         false,
 		LogLevel:      api.LogLevelSilent,
-	})
+	}, compiled)
 	if len(result.Errors) > 0 {
 		return nil, b.diagnoseAll(result.Errors)
 	}
@@ -682,17 +720,89 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			out.warnings = append(out.warnings, b.diagnoseAll([]api.Message{message}).Error())
 		}
 	}
-	if err := b.graph(result.Metafile, out); err != nil {
+	if err := b.graph(result.Metafile, out, compiled); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
+// conditions are those of the exports of packages the bundler takes: a
+// package of components names them by "svelte", as SvelteKit and Vite take
+// them, and Svelte and other packages leave out by "production" what only
+// runs in development.
+var conditions = []string{"svelte", "production"}
+
+// library compiles a component of a package of npm for the server, once
+// for all the builds of lazily. It is shown where it stands, in the block of
+// the component that shows it, and never as a shared block of its own; what
+// it shows may depend on that place, and then so does what the component
+// that shows it shows.
+func (b *builder) library(path string) (api.OnLoadResult, error) {
+	rel := b.relative(path)
+	return b.loaded.once(path, func() (api.OnLoadResult, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return api.OnLoadResult{}, err
+		}
+		compilers, err := b.compilers()
+		if err != nil {
+			return api.OnLoadResult{}, err
+		}
+		compiled, err := compilers.CompileLibrary(rel, string(data))
+		var found svelte.Mistakes
+		if errors.As(err, &found) {
+			return api.OnLoadResult{Errors: messagesOf(rel, found, nil)}, nil
+		}
+		if err != nil {
+			return api.OnLoadResult{}, err
+		}
+		b.libraries.Store(rel, compiled)
+		contents := compiled.Code + "\n//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString([]byte(compiled.Map)) + "\n"
+		return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: filepath.Dir(path)}, nil
+	})
+}
+
+// libraryOf returns the component of a package a module of the bundle is,
+// by its path from the root of the project, or nil.
+func (b *builder) libraryOf(name string) *svelte.Template {
+	if compiled, ok := b.libraries.Load(name); ok {
+		return compiled.(*svelte.Template)
+	}
+	return nil
+}
+
+// loadedFiles are what Svelte compiled of files for the code of the pages,
+// as the bundler takes them, by their paths: lazily runs a build more than
+// once, and each file is compiled once.
+type loadedFiles struct {
+	files sync.Map // string → *loadedFile
+}
+
+type loadedFile struct {
+	done   sync.Once
+	result api.OnLoadResult
+	err    error
+}
+
+// once returns what load gives of a file, calling load the first time a
+// build loads the file and never again.
+func (l *loadedFiles) once(path string, load func() (api.OnLoadResult, error)) (api.OnLoadResult, error) {
+	found, _ := l.files.LoadOrStore(path, &loadedFile{})
+	f := found.(*loadedFile)
+	f.done.Do(func() { f.result, f.err = load() })
+	return f.result, f.err
+}
+
 // runeModule compiles a module with runes, .svelte.js or .svelte.ts, for
-// the server. Svelte reads JavaScript alone: the types of a .svelte.ts file
-// are taken away first, and the source map of Svelte is carried through
-// that of the types, so that a place in the code is a place in the file.
+// the server, once for all the builds of lazily. Svelte reads JavaScript
+// alone: the types of a .svelte.ts file are taken away first, and the source
+// map of Svelte is carried through that of the types, so that a place in
+// the code is a place in the file. A module of a package is not warned of.
 func (b *builder) runeModule(path string) (api.OnLoadResult, error) {
+	return b.loaded.once(path, func() (api.OnLoadResult, error) { return b.compileRuneModule(path) })
+}
+
+func (b *builder) compileRuneModule(path string) (api.OnLoadResult, error) {
 	rel := b.relative(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -730,7 +840,11 @@ func (b *builder) runeModule(path string) (api.OnLoadResult, error) {
 		smap = code.Through(types).JSON()
 	}
 	contents := compiled.Code + "\n//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString(smap) + "\n"
-	return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: filepath.Dir(path), Warnings: messagesOf(rel, compiled.Warnings, types)}, nil
+	var warnings []api.Message
+	if name, _ := project.PackageOf(path); name == "" {
+		warnings = messagesOf(rel, compiled.Warnings, types)
+	}
+	return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: filepath.Dir(path), Warnings: warnings}, nil
 }
 
 // messagesOf tells the bundler of mistakes or warnings of Svelte in a file.
@@ -797,18 +911,22 @@ func (b *builder) diagnoseAll(messages []api.Message) error {
 }
 
 // diagnose turns a message of the bundler about a place in a file into an
-// error at that place. A place in the code Svelte compiled from a template
-// becomes the place in the template that the code was compiled from.
+// error at that place. A place in the code Svelte compiled from a template,
+// or from a component of a package, becomes the place in the file that the
+// code was compiled from.
 func (b *builder) diagnose(message api.Message) *Error {
 	at := message.Location
 	path := strings.TrimSuffix(b.relative(at.File), compiledSuffix)
-	id, known := b.ids[path]
-	if !known {
+	var compiled string
+	if id, known := b.ids[path]; known {
+		compiled = b.units[id].Map
+	} else if library := b.libraryOf(path); library != nil {
+		compiled = library.Map
+	} else {
 		return &Error{Path: at.File, Line: at.Line, Column: at.Column + 1, Message: b.explained(message.Text)}
 	}
-	u := b.units[id]
 	line, column := 1, 1
-	if smap, err := sourcemap.Parse([]byte(u.Map)); err == nil {
+	if smap, err := sourcemap.Parse([]byte(compiled)); err == nil {
 		if _, sourceLine, sourceColumn, found := smap.Find(at.Line-1, at.Column); found {
 			line, column = sourceLine+1, sourceColumn+1
 		}
@@ -853,8 +971,9 @@ const compiledSuffix = "?svelte"
 // graph reads from the bundler which module imports which. It gives the
 // order of style sheets and tells which files can be computed once for all
 // pages: those that do not depend on the page themselves and import nothing
-// that does.
-func (b *builder) graph(metafile string, out *bundled) error {
+// that does. compiled are the files of packages Svelte compiled: the others
+// it compiles were left out of the bundle, and are no sources of it.
+func (b *builder) graph(metafile string, out *bundled, compiled map[string]bool) error {
 	var meta struct {
 		Inputs map[string]struct {
 			Imports []struct {
@@ -877,9 +996,10 @@ func (b *builder) graph(metafile string, out *bundled) error {
 	names := make([]string, 0, len(meta.Inputs))
 	for name := range meta.Inputs {
 		names = append(names, name)
-		// The library of the framework and the entry are not files, and
-		// the component Svelte compiled from a template is the template.
-		if !strings.Contains(name, ":") && !strings.HasSuffix(name, compiledSuffix) {
+		// The library of the framework and the entry are not files, the
+		// component Svelte compiled from a template is the template, and a
+		// file of a package that later stood for was not taken in.
+		if !strings.Contains(name, ":") && !strings.HasSuffix(name, compiledSuffix) && !b.leftOut(name, compiled) {
 			out.files = append(out.files, name)
 		}
 	}
@@ -887,13 +1007,18 @@ func (b *builder) graph(metafile string, out *bundled) error {
 
 	// A file that depends on the page passes that on to all that import it,
 	// and so does a file that depends on the place a component stands at.
-	// A template knows it of itself; another module of the project depends
-	// on the page when it takes page or paginate from the module shugo, and
-	// on the place when it takes the context of Svelte.
-	own, placed := map[string]bool{}, map[string]bool{}
+	// A template or a component of a package knows it of itself; another
+	// module depends on the page when it takes page or paginate from the
+	// module shugo, and on the context of its place when it takes the
+	// context of Svelte.
+	own, placed, context := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, name := range names {
 		if u := b.unitOf(name); u != nil {
-			own[name], placed[name] = u.own(), u.placed()
+			own[name], placed[name], context[name] = u.own(), u.placed(), u.Facts.Context
+			continue
+		}
+		if library := b.libraryOf(name); library != nil {
+			own[name], placed[name], context[name] = library.Facts.Page, placedBy(library.Facts), library.Facts.Context
 			continue
 		}
 		if strings.Contains(name, ":") || b.sveltePackage.Contains(b.project.Path(filepath.FromSlash(name))) {
@@ -905,12 +1030,12 @@ func (b *builder) graph(metafile string, out *bundled) error {
 				if err != nil {
 					return err
 				}
-				own[name], placed[name] = importsPage(string(source)), importsContext(string(source))
+				own[name], context[name] = importsPage(string(source)), importsContext(string(source))
 				break
 			}
 		}
 	}
-	for _, flags := range []map[string]bool{own, placed} {
+	for _, flags := range []map[string]bool{own, placed, context} {
 		for changed := true; changed; {
 			changed = false
 			for _, name := range names {
@@ -924,14 +1049,15 @@ func (b *builder) graph(metafile string, out *bundled) error {
 	}
 	// A layout is kept apart from the pages in any case: once for the site
 	// when it reads nothing of the page.
-	out.shared = map[string]bool{}
+	out.shared, out.contextual = map[string]bool{}, map[string]bool{}
 	for name := range meta.Inputs {
 		if id, known := b.ids[name]; known {
 			switch b.units[id].role {
 			case layout:
 				out.shared[name] = !own[name]
 			case component:
-				out.shared[name] = !own[name] && !placed[name]
+				out.shared[name] = !own[name] && !placed[name] && !context[name]
+				out.contextual[name] = !own[name] && !placed[name] && context[name]
 			}
 		}
 	}
@@ -952,6 +1078,8 @@ func (b *builder) graph(metafile string, out *bundled) error {
 			out.styles = append(out.styles, style{path: b.project.Path(filepath.FromSlash(name))})
 		} else if u := b.unitOf(name); u != nil && u.CSS != "" && !strings.HasSuffix(name, compiledSuffix) {
 			out.styles = append(out.styles, style{text: u.CSS, from: u.path})
+		} else if library := b.libraryOf(name); library != nil && library.CSS != "" {
+			out.styles = append(out.styles, style{text: library.CSS, from: name})
 		}
 	}
 	for _, name := range names {

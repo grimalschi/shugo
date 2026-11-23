@@ -216,6 +216,14 @@ func (c *Compiler) CompileModule(path, source string) (*Template, error) {
 	return &t, c.ask(request{Path: path, Source: source, Module: true}, &t)
 }
 
+// CompileLibrary compiles a component of a package of npm for the server:
+// as Compile, but Svelte tells by the file whether it is written with runes,
+// and Shugo neither checks it nor warns of it.
+func (c *Compiler) CompileLibrary(path, source string) (*Template, error) {
+	var t Template
+	return &t, c.ask(request{Path: path, Source: source, Library: true}, &t)
+}
+
 // IslandCode is a component of an island, or a module with runes in its
 // graph, compiled for the browser and for the server.
 type IslandCode struct {
@@ -227,9 +235,11 @@ type IslandCode struct {
 
 // CompileIsland compiles a component of an island, or a module with runes
 // when module is set; a .svelte.ts file is given with its types taken away.
-func (c *Compiler) CompileIsland(path, source string, module bool) (*IslandCode, error) {
+// library tells that the file is of a package of npm: Svelte tells by the
+// file whether it is written with runes, and does not warn of it.
+func (c *Compiler) CompileIsland(path, source string, module, library bool) (*IslandCode, error) {
 	var code IslandCode
-	return &code, c.ask(request{Path: path, Source: source, Island: true, Module: module}, &code)
+	return &code, c.ask(request{Path: path, Source: source, Island: true, Module: module, Library: library}, &code)
 }
 
 // LowerIsland makes the program by which Go builds the HTML of an island
@@ -242,11 +252,12 @@ func (c *Compiler) LowerIsland(server string) (json.RawMessage, error) {
 
 // request is what the compiler is asked; see compile.mjs.
 type request struct {
-	Path   string `json:"path"`
-	Source string `json:"source"`
-	Module bool   `json:"module,omitempty"`
-	Island bool   `json:"island,omitempty"`
-	Lower  bool   `json:"lower,omitempty"`
+	Path    string `json:"path"`
+	Source  string `json:"source"`
+	Module  bool   `json:"module,omitempty"`
+	Island  bool   `json:"island,omitempty"`
+	Library bool   `json:"library,omitempty"`
+	Lower   bool   `json:"lower,omitempty"`
 }
 
 // ask asks the compiler and reads its answer into out; the mistakes it
@@ -342,11 +353,19 @@ func (p *Pool) CompileModule(path, source string) (*Template, error) {
 	return c.CompileModule(path, source)
 }
 
-// CompileIsland compiles a part of an island with a compiler that is free.
-func (p *Pool) CompileIsland(path, source string, module bool) (*IslandCode, error) {
+// CompileLibrary compiles a component of a package with a compiler that is
+// free.
+func (p *Pool) CompileLibrary(path, source string) (*Template, error) {
 	c := <-p.free
 	defer func() { p.free <- c }()
-	return c.CompileIsland(path, source, module)
+	return c.CompileLibrary(path, source)
+}
+
+// CompileIsland compiles a part of an island with a compiler that is free.
+func (p *Pool) CompileIsland(path, source string, module, library bool) (*IslandCode, error) {
+	c := <-p.free
+	defer func() { p.free <- c }()
+	return c.CompileIsland(path, source, module, library)
 }
 
 // LowerIsland makes the program of an island with a compiler that is free.
@@ -370,7 +389,9 @@ func (p *Pool) Close() {
 
 // The modules of Svelte that the code a page is computed with may import,
 // and those an island may import in the browser, with the internal modules
-// that the code Svelte compiled imports.
+// that the code Svelte compiled imports: svelte/internal/flags/legacy turns
+// on in the browser what a component of a package written for Svelte 4
+// needs.
 var (
 	serverModules = []string{
 		"svelte", "svelte/internal/server", "svelte/server", "svelte/store", "svelte/reactivity",
@@ -378,7 +399,7 @@ var (
 		"svelte/events", "svelte/attachments",
 	}
 	browserModules = []string{
-		"svelte", "svelte/internal/client", "svelte/internal/init-operations", "svelte/store", "svelte/reactivity",
+		"svelte", "svelte/internal/client", "svelte/internal/init-operations", "svelte/internal/flags/legacy", "svelte/store", "svelte/reactivity",
 		"svelte/reactivity/window", "svelte/easing", "svelte/transition", "svelte/animate", "svelte/motion",
 		"svelte/events", "svelte/attachments",
 	}
