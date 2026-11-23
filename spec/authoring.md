@@ -8,16 +8,17 @@ Shugo builds static sites with interactive islands. A page, a layout and a compo
 shugo.json       settings (optional)
 package.json     shugo, and the packages the code imports
 tsconfig.json    { "extends": "shugo/tsconfig.json" }
-src/
+src/             the site
   site.html      the document every page stands in: <html>, <head>, <body>
   pages/         pages and layouts; the path of a file is its address;
                  sitemap.xml.ts and the like give files that are not HTML
   components/    components
   lib/           shared TypeScript: helpers
   styles/        style sheets
-data/            the data database of the site
+data/            the tables of the data database, a file for each; shugo update runs them
+  _cms.ts        code the tables share: its name starts with _
 public/          files served as they are: /robots.txt, /img/logo.svg
-_build/          written by shugo; never edit, never commit
+_build/          written by shugo, the data database data.db among it; never edit, never commit
 ```
 
 Only `src/pages/` is required. Every `.svelte` file lives in `src/`. `@/` in an import is `src/`: `import { price } from "@/lib/shop"`.
@@ -31,19 +32,18 @@ Svelte comes with the package shugo, of the one version Shugo is made for, and s
 ```json
 {
   "site": "https://example.com",
-  "data": "data/site.db",
   "redirects": { "/old": "/new" },
   "runtime": "bun"
 }
 ```
 
-`site` is where the site is published; `page.url` is built from it (`http://localhost` without it). `data` is the SQLite database the pages read their data from: see [Data](#data). `runtime` is `bun` or `node`.
+`site` is where the site is published; `page.url` is built from it (`http://localhost` without it). `runtime` is `bun` or `node`. `database` names the SQLite database the pages read, `"site.db"`, only when another program writes it; with tables in `data/` it is `_build/data.db`: see [Data](#data).
 
 ## Commands
 
 ```
 shugo build     compile the project and compute every page
-shugo update    take the data of src/data/, then bring the site up to date after the data or the project changed
+shugo update    take the data of data/, then bring the site up to date after the data or the project changed
 shugo dev       update, serve at http://localhost:4321, update again on every change
 shugo serve     serve the site: every page is built on request from what build and update computed
 shugo export    write the site as files into _build/dist; after the first time, only what changed
@@ -52,7 +52,7 @@ shugo check     check the types and the props of components with svelte-check an
 
 Run them through the package manager: `bunx shugo build`. Run `shugo build` after every change and read the errors and warnings: each names a file, a line and a column. Those of Svelte, accessibility warnings among them, end with a link to their page on svelte.dev.
 
-`shugo update` is for data that changed. In a project with `src/data/` it first calls the tables there and writes what differs into the data database (see [Data from sources](#data-from-sources)); `-since last` asks them only for what changed since the last update, `-table products` syncs one table. Then it computes the pages and components that read a row of the data database which is not what it was, and nothing else. Computing takes tens of milliseconds, whatever the size of the site. If a file of the project changed, it compiles the project first and computes everything, so it is always safe to run. An update that fails leaves the site as it was, and the next update meets the same changes again.
+`shugo update` is for data that changed. In a project with tables in `data/` it first calls them and writes what differs into the data database (see [Data from sources](#data-from-sources)); `-since last` asks them only for what changed since the last update, `-table products` syncs one table. Then it computes the pages and components that read a row of the data database which is not what it was, and nothing else. Computing takes tens of milliseconds, whatever the size of the site. If a file of the project changed, it compiles the project first and computes everything, so it is always safe to run. An update that fails leaves the site as it was, and the next update meets the same changes again.
 
 `shugo update -check` computes every page and names the ones that came out different although no row they read has changed. Such a page reads data past the data database. Run it when a page looks stale.
 
@@ -352,17 +352,17 @@ export function GET() {
 
 ## Data
 
-The data of a site lives in one SQLite database, named in `shugo.json`: `{ "data": "data/site.db" }`. The tables of `src/data/` bring it there from its sources, a CMS, an API, files ([Data from sources](#data-from-sources)); a program of the project, or a person with a SQL console, may write the other tables. Pages read it with `query` from the module `shugo`, and only with it.
+The data of a site lives in one SQLite database. The tables of `data/` bring it there from its sources, a CMS, an API, files ([Data from sources](#data-from-sources)), and Shugo keeps it in `_build/data.db`. When another program writes the database instead, `shugo.json` names it: `{ "database": "site.db" }`. Pages read it with `query` from the module `shugo`, and only with it.
 
 That is what makes updates exact. Shugo notes for every page and every shared component which rows it asked for and which columns of them were read while it was computed — in its script, in its template, in the functions they call, in the components the template gives a row to. The database keeps a journal of the rows that change. `shugo update` computes what read a changed column of a changed row. Nothing has to be marked, declared or invalidated, and a query need not name its columns.
 
 ### Data from sources
 
-Every file of `src/data/` is a table named after the file: `src/data/products.ts` is `query("products")`. It reads its source and returns the rows; `shugo update` writes what differs.
+The site and its data are two contours. `src/` is the site: compiled, computed, served. `data/`, beside it, syncs the data: every file there is a table named after the file, `data/products.ts` is `query("products")`, and only `shugo update` runs it. It reads its source and returns the rows; `shugo update` writes what differs.
 
 ```ts
-// src/data/products.ts
-import { cms } from "@/lib/cms"
+// data/products.ts
+import { cms } from "./_cms"
 
 const row = (p) => ({ id: p.id, title: p.title, price: p.price_cents, updated_at: p.updated_at, deleted_at: p.deleted_at })
 
@@ -378,13 +378,13 @@ export async function since(moment: Date) {   // optional: the rows changed afte
 - Every row has an `id`, a text or a number. The other fields are the columns: text, numbers, `true`/`false`, `Date`, objects and lists; one kind of value in a column. No schema is written.
 - A row with `deleted_at` is a deleted row: the table loses it. A table with `since()` gives `updated_at` in every row of both functions.
 - `shugo update` calls `all()`; a row the list lacks is removed. `shugo update -since last` calls `since()` where a table has it; deletions the source does not tell of go at the next update without `-since`.
-- Export `all` and `since` only; code to share goes to `src/lib/`. Pages never import `src/data/`. The files run in the folder of the project and may `await`; keys come from the environment.
+- Export `all` and `since` only. Code the tables share goes into a file or folder of `data/` whose name starts with `_`, `data/_cms.ts`; another folder there is an error. Pages never import `data/`. The files run in the folder of the project and may `await`; keys come from the environment.
 - `shugo build` and `shugo dev` do not call the tables: run `shugo update` when the source changed.
 
 ### Rules for the database
 
 - **Every table has a primary key of one column.** By it Shugo tells the rows of a table apart. A table of pairs gets a key of its own: `id INTEGER PRIMARY KEY`.
-- Shugo adds the tables `_shugo_journal`, `_shugo_meta` and `_shugo_adapter`, and triggers and indexes named `_shugo_…` to the database and switches it to WAL mode. Leave them alone. Write the tables that `src/data/` does not give with anything, in any way; `INSERT OR REPLACE` and upserts are fine.
+- Shugo adds the tables `_shugo_journal`, `_shugo_meta` and `_shugo_adapter`, and triggers and indexes named `_shugo_…` to the database and switches it to WAL mode. Leave them alone. A database that another program writes may be written with anything, in any way; `INSERT OR REPLACE` and upserts are fine, as long as the tables of `data/` are left to `shugo update`.
 - **Make no indexes for the pages.** Shugo makes the ones their queries need, the first time a query is asked: by the columns that `where` compares with values, then by the columns of `order`, then by the key. An index over those columns that is there already is used instead. A column that must not repeat a value is said in the table: `slug TEXT NOT NULL UNIQUE`.
 - After a table is added, removed or altered, the next update computes everything once.
 - Views are not queried: Shugo cannot tell which rows a view is made of. Query the tables.
