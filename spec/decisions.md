@@ -2,7 +2,7 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
-Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser, 61 — the same day, when `shugo status` began to tell how a site stands.
+Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser, 61 — the same day, when `shugo status` began to tell how a site stands, 62 — 24 November 2026, when the document got its name.
 
 ## 1. Data loading and expression are counted together, Go compares the result
 
@@ -72,7 +72,7 @@ The name of the shared block is composed of the file path and parameters: `compo
 
 **That's postponed.** Go-code generation as optional acceleration. The page assembly now takes microseconds, the win would be 12–15% from them.
 
-*With 22 November 2026 year templates in the frame no: HTML writes Svelte when calculating, and records keep it ready. In the frame remained files, routes, `src/site.html` shell, a link to island styles and programs, 8 format. In storage, it still lies with one transaction with records. Generate Go-code is no longer a thing: the server sews ready pieces of HTML.*
+*With 22 November 2026 year templates in the frame no: HTML writes Svelte when calculating, and records keep it ready. In the frame remained files, routes, the shell of `src/document.html`, a link to island styles and programs, 8 format. In storage, it still lies with one transaction with records. Generate Go-code is no longer a thing: the server sews ready pieces of HTML.*
 
 ## 6. Components and functions are imported in data code, as in Astro
 
@@ -93,7 +93,7 @@ The name of the shared block is composed of the file path and parameters: `compo
 **Changed to 21 on November 2026 of the year, pending approval.** Layout is a component of Svelte: the page it shows `{@render children()}`, the title and meta tags the page writes in `<svelte:head>`; this is the author's decision. The rest awaits approval:
 
 - `+layout.svelte` in the folder wraps all pages of this folder and nested; the nested layout turns out to be **inside** external, as in SvelteKit, Next.js and PocketPages. Replaces only Nuxt, where the page has one named layout.
-- The root layout was written by `<html>`, `<head>` and `<body>`. Replaced by the decision of the author 22 November 2026: the document is written in the shell `src/site.html`, the root layout is a normal component ([Layouts](layouts.md#site-shell), [36](#36-the-srcsitehtml-shell)).
+- The root layout was written by `<html>`, `<head>` and `<body>`. Replaced by the decision of the author 22 November 2026: the document is written in `src/site.html`, since 24 November 2026 `src/document.html`, the root layout is a normal component ([Layouts](layouts.md#the-document), [36](#36-the-srcsitehtml-shell), [62](#62-the-document-srcdocumenthtml-how-made)).
 
 Reset Chain`+page@.svelte` the City of London SvelteKit) postponed. Resolved 22 November 2026 Year: The official name remains `+layout`, now `+layout.svelte`; data from layout to page, how `load` the City of London `+layout.ts` SvelteKit, no and will not; the layout is stored separately from the pages - one entry for the entire site or, if reading the address, with its entry for each page ([Blocks](../docs/blocks.md#layouts)).
 
@@ -296,7 +296,7 @@ Export follows the previous one: in the folder, it leaves a list of which storag
 
 **Waiting for approval.**
 
-- Contents `<svelte:head>` falls into place `%shugo.head%` shell `src/site.html`, in the order of the document: external layouts, internal, page. `<title>` is one the last, and stands after the rest. This is what Svelte does. Since November 22 2026, the head assembles the server when it shows the page: `<svelte:head>` blocks lie in the record of the template that wrote them ([Blocks](../docs/blocks.md#page-head)).
+- Contents `<svelte:head>` falls into place `%shugo.head%` of `src/document.html`, in the order of the document: external layouts, internal, page. `<title>` is one the last, and stands after the rest. This is what Svelte does. Since November 22 2026, the head assembles the server when it shows the page: `<svelte:head>` blocks lie in the record of the template that wrote them ([Blocks](../docs/blocks.md#page-head)).
 - `<svelte:head>` works only in the page and in the layout. In the normal component, this is an error: the common component, which is calculated once per entire site, does not have a page in which `<head>` to write. Allow it in components that are not common, you can: the head of the page collects the server from the blocks of all the templates that he showed.
 
 *With 22 November 2026 year `<svelte:head>` works in any component: its renderer Svelte. What gave the common component lies in its record, and the server puts this in the head of each page where this block is shown.*
@@ -339,6 +339,8 @@ The *As it was before this day:* parsing errors were Svelte, and the rest was re
 - the store stand scripts moved to `examples/catalog/scripts/`: only the site code remained in `src/lib/`.
 
 ## 36. The `src/site.html` shell
+
+*Since 24 November 2026 the file is called `src/document.html`, by the decision of the author of the project: [62](#62-the-document-srcdocumenthtml-how-made). The rest is as it was.*
 
 **Left as is, the approval is delayed** by the author of the project 22 November 2026. Separate file with places `%shugo.head%` and `%shugo.body%` and the name `site.html` - the author's decision. Details:
 
@@ -632,3 +634,38 @@ The 8 MB the icon adds are its SVG in every card. With `setLucideProps({ size: 8
 - Found on the way: a failure in a file with brackets in its name, such as `[slug].svelte`, was placed in `%5Bslug%5D.svelte`, as the source map writes it, and its lines were not shown. The name is unescaped.
 
 **Why not.** Every answer needs the errors, since a list or a page may be incomplete because of one: every question is the status and something more, and a command for each question would repeat them. A command that computed the list on its own would run the code of the project beside development mode, race it for `_build/`, and not know that development mode is compiling at that moment. Creai kept a bridge of 161 lines to `virtual:astro:routes` and `callGetStaticPaths` of Astro 7, with its own time limits and a limit of 50,000 addresses; for Shugo, it asks `/_shugo/status?pages=`. Next.js 16 answers agents at `/_next/mcp` in a similar way, but its `get_routes` gives the patterns of the routes only. The cost: after a code change, development mode computes the whole site, and the answer waits for it, about 15 s for 100,000 products. With pages computed on request, as the [Live Reload](../docs/proposals/live-reload.md) proposal has it, the list would wait for compilation and `getStaticPaths` alone.
+
+## 62. The document `src/document.html`: how made
+
+**Waiting for approval.** On 24 November 2026 the author of the project asked how `src/site.html` ([36](#36-the-srcsitehtml-shell)) could be called instead, `base.html` and `template.html` among others, and whether the document belongs in this file or in the root layout. The author decided: a file of its own, `src/document.html`, the root layout left as it was, and an error for the old name and for the name SvelteKit has. Details:
+
+- `src/site.html` and `src/app.html` stop the build before anything is compiled, each with an error at the file. It says what the document is called, and to rename the file, or to remove it if the project has `src/document.html` too.
+- Until then, `src/app.html` was built without a word: nothing read it, the pages stood in the document of the framework, and `lang` was lost. After the renaming, a `src/site.html` left behind would have been lost the same way.
+- Both count among the sources of the project, as files that are not there. One that appears later is a change of the project, so `shugo update`, `shugo dev` and `shugo status` tell of it.
+- Other HTML files in `src/` are left alone.
+- The sources of a compiled project have revision 8: a project compiled before is compiled again, and hears of its `src/site.html` at the first update.
+- In the code, the shell is the document cut at its two places, as the skeleton keeps it. The format of the skeleton is the same.
+
+**Why not.** The word `site` was taken twice: by the address in `shugo.json` and by the skeleton, `_build/site.json`. A document is what the file holds, in the words of HTML, and Shugo calls nothing else so. A template is any `.svelte` file, and `base` is the setting of a site in a subfolder, decided and not made yet.
+
+The same day Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 were shown the file tree of a Svelte project, without documentation, in 132 short calls.
+
+| Name | In how many of 12 lists of eight guesses | Average place | Header or footer put into the file, of 18 |
+| --- | ---: | ---: | ---: |
+| `app.html` | 12 | 1.0 | 2 |
+| `template.html` | 12 | 3.1 | 3 |
+| `document.html` | 12 | 4.1 | 0 |
+| `base.html` | 5 | 5.4 | 2 |
+| `layout.html` | 12 | 5.9 | 9 |
+| `shell.html` | 11 | 6.3 | 0 |
+| `root.html` | 12 | 6.6 | 3 |
+| `site.html` | 0 | | 3 |
+
+- Any name is understood once the file is there: all 96 answers put `<html lang>`, the class of `<body>` and the icon into it.
+- A wrong guess costs one error, which names the file. Nothing tells of a footer in the document, so the last column counts more. It is about a tree without a layout: with `src/pages/+layout.svelte` in it, no model put a header or a footer into the file, whatever its name.
+- `app.html` is what every model tries first, as in SvelteKit; the author did not take it on 22 November. The error covers the habit.
+- The sample is small, and the models are of one family: 0 against 2 or 3 is a tendency.
+
+The document stays out of the root layout. Of 24 answers to where `<html lang>` is set, 21 began with `src/app.html` and 3 with `+layout.svelte`. Svelte 5.59.1 renders the `<!doctype html>` of a component as `<!doctype html=""/>`, which puts a browser into quirks mode, so Shugo would have to write the doctype itself. A layout that reads the page for its `lang` would be kept for every page. And a layout that starts with the content of `<body>` moves between SvelteKit and Shugo as it is. What the file cannot do is change from page to page: there are no expressions in it, and the class of `<body>` is one for the whole site.
+
+The harness and the answers are in `research/document-name` in thread storage.

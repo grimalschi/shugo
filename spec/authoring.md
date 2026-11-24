@@ -9,7 +9,7 @@ shugo.json       settings (optional)
 package.json     shugo, and the packages the code imports
 tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
-  site.html      the document every page stands in: <html>, <head>, <body>
+  document.html  the document every page stands in: <html>, <head>, <body>
   pages/         pages and layouts; the path of a file is its address;
                  sitemap.xml.ts and the like give files that are not HTML
   components/    components
@@ -234,7 +234,7 @@ import { query, paginate, page, search } from "shugo"
 ```
 
 - `{@render children()}` is where the page goes. A layout must show it.
-- A layout starts with what goes into the `<body>`, like `+layout.svelte`. The document itself is `src/site.html`, as `src/app.html` in SvelteKit:
+- A layout starts with what goes into the `<body>`, like `+layout.svelte`. The document itself is `src/document.html`, as `src/app.html` in SvelteKit:
 
   ```html
   <!doctype html>
@@ -250,7 +250,7 @@ import { query, paginate, page, search } from "shugo"
   </html>
   ```
 
-  `%shugo.body%` is the page in its layouts, `%shugo.head%` what the templates give in `<svelte:head>` and then the link to the style sheet. Each stands once. The file is plain HTML, copied as it is: no expressions. Without it Shugo uses the one above, without `lang`. `<html>`, `<head>`, `<body>` or `<!doctype>` in a template is an error.
+  `%shugo.body%` is the page in its layouts, `%shugo.head%` what the templates give in `<svelte:head>` and then the link to the style sheet. Each stands once. The file is plain HTML, copied as it is: no expressions. Without it Shugo uses the one above, without `lang`. `<html>`, `<head>`, `<body>` or `<!doctype>` in a template is an error, and so is a file named `src/app.html`.
 - A page gives its title and meta tags with `<svelte:head>` at its top level; any component may. They go to `%shugo.head%`, in the order of the document: outer layouts first, the page last. A page has one `<title>`, the last one, so the layout above gives a default and a page replaces it.
 - Pages do not import or call layouts: importing a `+layout.svelte` is an error. Markup that pages share goes into a component.
 - A layout is kept apart from its pages: once for the whole site when it reads nothing of the page, once for every page when it imports `page` from `shugo`, for example to highlight the current menu item. A change of what the layout reads computes the layout and not the pages; a change of a page computes the page and not its layout.
@@ -350,7 +350,7 @@ export function GET() {
 - `GET` returns a string, at once: not `async`, not a `Response`. Data comes from `query`, the address from `page`, as in a page; `page.url` is the full address of the file on the site of `shugo.json`.
 - What `GET` reads is tracked as for a page: the file is computed again when a row it read changes, here when a product is added, removed or gets another slug.
 - A parameter works as in a page: `src/pages/api/[slug].json.ts` with `getStaticPaths` gives `/api/jug.json`; `GET` reads `page.params.slug`.
-- The text reaches the file as it is: no shell, no layouts, no escaping. Escape what you put into XML yourself.
+- The text reaches the file as it is: no document around it, no layouts, no escaping. Escape what you put into XML yourself.
 - The server answers with the type of the extension, as for `public/`; the export writes the file under its address.
 - A module without a type in its name, `src/pages/data.ts`, is an error. Code for such modules to import goes to `src/lib/` or into a file whose name starts with `_`.
 
@@ -485,7 +485,7 @@ A component named `*.island.svelte` is an island: the page shows its HTML, and i
 | `+page.ts` with `load`, `entries` | `<script>` asks `query`; `getStaticPaths` in `<script module>` lists the pages |
 | `page` from `$app/state` | `page` from `shugo`: `page.params`, `page.url`, `page.route.id`, `page.status` |
 | `$lib/…` | `@/lib/…` |
-| `src/app.html` with `%sveltekit.head%`, `%sveltekit.body%` | `src/site.html` with `%shugo.head%`, `%shugo.body%` |
+| `src/app.html` with `%sveltekit.head%`, `%sveltekit.body%` | `src/document.html` with `%shugo.head%`, `%shugo.body%` |
 | `+error.svelte` | `src/pages/404.svelte` |
 | `+server.ts` with `GET` and `prerender` | `src/pages/sitemap.xml.ts` with `GET` that returns a string |
 | hydration comments `<!--[-->`, `<!--]-->` in the HTML | none, but in islands; what `{@html}` gives stays as it is |

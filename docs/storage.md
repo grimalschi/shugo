@@ -30,7 +30,7 @@ The reasons are in [20](../spec/decisions.md#20-storage).
 | `plan` | question to the database | questions for which the project database already has an index |
 | `meta` | name | project framework, build name, storage version, its random name, the beginning of the history of changes, the results, to which line of the log data are taken into account, what the latest computation of the whole site warned about |
 
-The project framework along with the `src/site.html` shell lies in storage next to the records and changes with them with one transaction. Rantime does not need other build files.
+The project framework along with the document, `src/document.html`, lies in storage next to the records and changes with them with one transaction. Rantime does not need other build files.
 
 The storage page entry is given along with the route number. According to it, the server and export know what it is: a page in HTML or a file of another type that gave the module among the pages, for example `sitemap.xml`. The missing page carries the route number to `gone` so that the export deletes the file with the name under which it was recorded.
 

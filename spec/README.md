@@ -15,7 +15,7 @@ Shugo is a framework for static sites. This specification covers building and ru
 | [Project structure](project-structure.md) | Project files and directories |
 | [Templates](templates.md) | Svelte 5 components, code, markup, blocks, and expressions |
 | [Components](components.md) | Reusable template code, props, snippets, and shared components |
-| [Layouts](layouts.md) | Common page chrome, the `src/site.html` shell, and `<svelte:head>` |
+| [Layouts](layouts.md) | Common page chrome, the document in `src/document.html`, and `<svelte:head>` |
 | [File-based routing](routing.md) | URLs from page filenames and non-HTML endpoints such as `sitemap.xml.ts` |
 | [Dynamic pages](dynamic-pages.md) | Pages whose routes come from data |
 | [Data loading](data-loading.md) | Data sources and query behavior |

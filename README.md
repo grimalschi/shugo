@@ -2,7 +2,7 @@
 
 Shugo is a framework for static sites with interactive islands. Pages, layouts, and components are Svelte 5 components with a `<script>`, markup, and a `<style>` block. Svelte 5.59.1 compiles and renders them as a dependency of the `shugo` package. Shugo strips hydration markers from the HTML outside islands.
 
-A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the document shell once in `src/site.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
+A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the HTML document around the pages once, in `src/document.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
 
 Site data lives in a project SQLite database. The folder `data/`, beside `src/`, syncs it: every file there named `*.table.ts` is a table that reads a source, such as a CMS, an API, or files, and `shugo update` writes the rows that differ into `_build/data.db`. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
 
@@ -12,7 +12,7 @@ The [specification](spec/README.md) covers project authoring, accepted decisions
 
 ```text
 Source files ── Compilation (Svelte + Go) ─┬─ eval.mjs: compiled pages and components
-                                         └─ site.json: routes, document shell, island programs
+                                         └─ site.json: routes, the document, island programs
 
 Sources ── data/ (Bun or Node) ─────► rows that differ
                                          │
@@ -58,7 +58,7 @@ Once the npm packages are published, a site project can run `bun add shugo` and 
 | [spec/](spec/README.md) | Project setup, decisions, and open questions |
 | [spec/authoring.md](spec/authoring.md) | Quick reference for building a Shugo site |
 | [docs/](docs/README.md) | Architecture documentation and [proposals](docs/proposals/README.md) |
-| [examples/basic](examples/basic) | A small site without a database, with a document shell, a layout, components, snippets, dynamic pages, and modules for `sitemap.xml` and `robots.txt` |
+| [examples/basic](examples/basic) | A small site without a database, with a document, a layout, components, snippets, dynamic pages, and modules for `sitemap.xml` and `robots.txt` |
 | [examples/catalog](examples/catalog/README.md) | A shop whose data comes from its own database through `data/`, and a benchmark for incremental updates |
 | [examples/inside](examples/inside/README.md) | A small shop that demonstrates the intermediate formats and how they fit together |
 | [examples/search](examples/search/README.md) | Svelte islands with URL-based filters for searches on two tables read from JSON files, plus two non-search islands on the same page |

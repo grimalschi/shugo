@@ -68,7 +68,7 @@ export function GET() {
 - `GET` receives nothing and returns the file text -- the string. You cannot wait, as on the page: `async` and `Response` -- a collection error with a clue. Data are from `query`, an address from `page` of the `shugo` module: `page.url` -- the complete address of the `shugo.json` file.
 - What `GET` has read from the database is tracked like a page: the file is calculated again when the lines it has read are changed. The site map above reads the addresses of goods, so the new price does not calculate it, and the new product calculates.
 - The file with the option exports `getStaticPaths` as a page.
-- The text gets into the file as it is: without shell, layouts and shielding.
+- The text gets into the file as it is: without the document, layouts and shielding.
 - The server responds with an extension type, as for files from `public/`: `.xml` — `text/xml`, `.json` — `application/json`, `.txt` — `text/plain`. Export writes the file under its address: `sitemap.xml`, `api/jug.json`.
 - The module without the type in the name, `data.ts`, is an assembly error: the code that is imported is put into `src/lib/` or called with `_`.
 - There are no layouts in the file.

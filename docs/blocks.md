@@ -41,7 +41,7 @@ Page record /products/jug
 
 The layout does not read page data, so all pages use one layout record. The page supplies itself as the layout's `children` snippet. Snippet names follow `|` in the shared block name. The page record holds the rendered snippet, and the layout record has a placeholder for the caller's `children`.
 
-The surrounding `<!doctype>`, `<html>`, `<head>`, and `<body>` come from the site shell, `src/site.html`. The project skeleton stores the shell split at `%shugo.head%` and `%shugo.body%`.
+The surrounding `<!doctype>`, `<html>`, `<head>`, and `<body>` come from the document, `src/document.html`. The project skeleton stores it split at `%shugo.head%` and `%shugo.body%`, as the shell.
 
 ### Shared components
 

@@ -2,7 +2,7 @@
 
 Pages, layouts, and reusable components are Svelte 5 components in `.svelte` files. Shugo uses Svelte 5.59.1 to compile them for the server and render them during the build. The `shugo` package installs that version. See the [Svelte documentation](https://svelte.dev/docs/svelte/overview) for syntax, errors, and warnings.
 
-Shugo can render a shared component once for the whole site. It provides data and page information through the `shugo` module, assembles pages in `src/site.html`, and runs additional template checks. It removes hydration comments from static output. See [How Shugo differs from Svelte](#how-shugo-differs-from-svelte) for details.
+Shugo can render a shared component once for the whole site. It provides data and page information through the `shugo` module, assembles pages in `src/document.html`, and runs additional template checks. It removes hydration comments from static output. See [How Shugo differs from Svelte](#how-shugo-differs-from-svelte) for details.
 
 A component can also be part of an island's dependency graph, where Svelte compiles it for the browser. An island's hydration entry point uses the suffix `.island.svelte`. See [Svelte islands](scripts.md#svelte-islands).
 
@@ -163,7 +163,7 @@ Write JavaScript or TypeScript expressions inside braces. Use `{#each}` to repea
 
 | Element | Behavior |
 | --- | --- |
-| `<svelte:head>` | Contributes a title, metadata, or other head markup from any component. Shugo inserts it at `%shugo.head%` in `src/site.html`. See [Layouts](layouts.md). |
+| `<svelte:head>` | Contributes a title, metadata, or other head markup from any component. Shugo inserts it at `%shugo.head%` in `src/document.html`. See [Layouts](layouts.md). |
 | `<svelte:element this={tag}>` | Renders a dynamic element. An empty tag name produces no output. |
 | `<svelte:boundary>` | Renders the contents or, when supplied, the `pending` snippet. Errors inside the boundary stop the build even if there is a `failed` snippet. |
 | `<svelte:window>`, `<svelte:document>`, `<svelte:body>` | Have no server-side effect. Their handlers and bindings produce [warnings](#browser-only-features). |
@@ -203,7 +203,8 @@ Shugo shows Svelte's messages and help links at `https://svelte.dev/e/…`, and 
 | `<svelte:options runes={false} />` | Shugo requires runes. |
 | `getStaticPaths` in `<script>` | Shugo asks you to move it to `<script module>`. |
 | `await` in `<script>` or markup | Shugo explains that page rendering is synchronous. Top-level `await` works in `<script module>` and site modules. |
-| `<html>`, `<head>`, `<body>`, and `<!doctype>` | Shugo requires these in `src/site.html`. See [Site shell](layouts.md#site-shell). |
+| `<html>`, `<head>`, `<body>`, and `<!doctype>` | Shugo requires these in `src/document.html`. See [The document](layouts.md#the-document). |
+| `src/app.html`, as in SvelteKit, or `src/site.html` | Shugo tells you to name the file `src/document.html`. |
 | Importing `+layout.svelte` | Shugo applies a layout automatically. Move shared markup into a component if you need to import it. |
 | `{cond && <b>…</b>}` or `{list.map(x => <li>…</li>)}` | Shugo rejects markup inside expressions. Use `{#if}` and `{#each}`. |
 | `Shugo.props` or `Shugo.slots` | Rendering reports an error. Read props with `$props()` and receive a caller's snippet as a prop. |

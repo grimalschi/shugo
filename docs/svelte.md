@@ -10,7 +10,7 @@ Shugo pages, layouts, and components are Svelte 5 components in `.svelte` files.
 | Whitespace, escaping, attributes, `class` and `style`, `{#each}`, `{#if}`, snippets, `<svelte:element>`, and `<select value>` | Svelte's compiled output and server runtime | `svelte` package |
 | Component CSS, including the `svelte-…` class, rewritten selectors, and unused selector detection | Svelte with `css: "external"` | Shugo collects the emitted CSS into a file in `internal/compile/styles.go` |
 | TypeScript types | Svelte erases types in `<script lang="ts">` and rejects constructs that emit JavaScript, such as `enum`. esbuild handles `.ts` modules. | `internal/svelte/compile.mjs`, `internal/compile/build.go` |
-| Checks for the document shell, islands, legacy Shugo tags, Svelte 4 slots, and `runes={false}`, plus a diagnostic for markup inside `{…}` | Shugo uses the AST and diagnostics from the same Svelte compile call. | `internal/svelte/compile.mjs` |
+| Checks for the document, islands, legacy Shugo tags, Svelte 4 slots, and `runes={false}`, plus a diagnostic for markup inside `{…}` | Shugo uses the AST and diagnostics from the same Svelte compile call. | `internal/svelte/compile.mjs` |
 | Warnings about features that work only in the browser, such as `onclick`, `$state`, `$effect`, and `onMount` | Shugo's `browserOnly` rules find them in the same AST. The build reports them for templates that pages and layouts import, directly or through other modules, unless an island also renders the template. | `internal/svelte/compile.mjs`, `internal/compile/build.go` |
 | Layout imports and a diagnostic for type imports missing `type` | Shugo's bundler | `internal/compile/build.go` |
 | npm packages, including resolution to the pinned `svelte` dependency and diagnostics for missing packages, incompatible Svelte versions, SvelteKit modules, and unsupported file types | Shugo's bundler, at the import site | `internal/compile/packages.go` |
@@ -21,13 +21,13 @@ Shugo pages, layouts, and components are Svelte 5 components in `.svelte` files.
 | Runes in `.svelte.js` and `.svelte.ts` modules | Svelte's `compileModule`. esbuild erases the `.svelte.ts` types, and Shugo composes source maps. | `internal/compile/build.go` |
 | Hydration comments such as `<!--[-->`, `<!--]-->`, and `<!---->` | Svelte writes the comments. Shugo preserves them in islands and `{@html}` and removes them from static markup. | `internal/jsrt/runtime.js` |
 | The page head in block render order, with the last `<title>` | Shugo's server assembles the head. | `internal/render` |
-| The document shell in `src/site.html` | Shugo | `internal/skeleton`, `internal/render` |
+| The document in `src/document.html` | Shugo | `internal/skeleton`, `internal/render` |
 
 Bun or Node executes page code. Svelte writes the HTML and determines how to render numbers, dates, arrays, objects, whitespace, and attributes.
 
 Shugo renders a shared component once for each distinct set of eligible props. Each page that uses it stores a reference at the call site. Argument-free snippets passed to these components render separately and are stored with the call site. [Shared components](blocks.md#shared-components)
 
-Svelte's `render()` returns the head and body separately. Shugo inserts them into `%shugo.head%` and `%shugo.body%` in `src/site.html`, which plays the same role as SvelteKit's `src/app.html`. A root `+layout.svelte` starts with the content of `<body>`. Templates that emit `<html>`, `<head>`, or `<body>` produce an error. The `page` object from `shugo` follows SvelteKit's `$app/state` with `url`, `params`, `route.id`, and `status`.
+Svelte's `render()` returns the head and body separately. Shugo inserts them into `%shugo.head%` and `%shugo.body%` in `src/document.html`, which plays the same role as SvelteKit's `src/app.html`. A root `+layout.svelte` starts with the content of `<body>`. Templates that emit `<html>`, `<head>`, or `<body>` produce an error. The `page` object from `shugo` follows SvelteKit's `$app/state` with `url`, `params`, `route.id`, and `status`.
 
 ## Differences from Svelte
 

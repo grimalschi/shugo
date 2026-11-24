@@ -1,6 +1,6 @@
 # Layouts
 
-A layout wraps pages in shared markup such as a header and footer. Put the document itself, including `<html>`, `<head>`, and `<body>`, in the site shell at `src/site.html`.
+A layout wraps pages in shared markup such as a header and footer. Put the document itself, including `<html>`, `<head>`, and `<body>`, in `src/document.html`.
 
 ## Decisions
 
@@ -11,7 +11,8 @@ A layout wraps pages in shared markup such as a header and footer. Put the docum
 - Each page queries the database for its own data. Layouts have no equivalent of the `load` export in SvelteKit's `+layout.ts` (November 22, 2026).
 - Shugo stores layouts and pages separately. Changes to a layout's data recompute the layout, and changes to a page recompute the page. A layout that depends on the URL has one record per page. Other layouts have one record for the site (November 22, 2026).
 - A layout is a Svelte 5 component. It receives the page as a `children` snippet and renders it with `{@render children()}`. Pages contribute titles and metadata through `<svelte:head>`. This replaces `<g-slot />` and `<title slot="head">` (November 21, 2026).
-- `src/site.html` holds `<html>`, `<head>`, and `<body>`, with placeholders `%shugo.head%` and `%shugo.body%`. It serves the same role as `src/app.html` in SvelteKit. The root layout is a regular component (November 22, 2026).
+- `src/document.html` holds `<html>`, `<head>`, and `<body>`, with placeholders `%shugo.head%` and `%shugo.body%`. It serves the same role as `src/app.html` in SvelteKit. The root layout is a regular component (November 22, 2026).
+- The document is named `src/document.html` and stays a file of its own rather than a part of the root layout. `src/site.html`, its name until then, and `src/app.html`, its name in SvelteKit, are build errors that say where the file goes (November 24, 2026). [Decision 62](decisions.md#62-the-document-srcdocumenthtml-how-made)
 
 ## Implemented, pending approval
 
@@ -31,7 +32,7 @@ src/pages/
 
 Nested layouts render inside their parents, as in SvelteKit. Three layouts wrap `/docs/start`.
 
-### Site shell
+### The document
 
 ```html
 <!doctype html>
@@ -50,9 +51,10 @@ Nested layouts render inside their parents, as in SvelteKit. Three layouts wrap 
 - `%shugo.body%` inserts the page wrapped in its layouts.
 - `%shugo.head%` inserts the templates' `<svelte:head>` contributions, followed by a stylesheet link.
 - Include each placeholder exactly once, with the head before the body. The build rejects missing, duplicated, or out-of-order placeholders.
-- The shell is plain HTML copied verbatim. Its `lang` attribute sets the language for the whole site.
-- If `src/site.html` is missing, Shugo uses the shell above without the `lang` attribute.
-- Put `<html>`, `<head>`, `<body>`, and `<!doctype>` in the shell. The build rejects them in layouts, pages, and other components.
+- The document is plain HTML copied verbatim. Its `lang` attribute sets the language for the whole site.
+- If `src/document.html` is missing, Shugo uses the document above without the `lang` attribute.
+- Put `<html>`, `<head>`, `<body>`, and `<!doctype>` in the document. The build rejects them in layouts, pages, and other components.
+- The build rejects `src/app.html` and `src/site.html`. Rename such a file to `src/document.html`, or remove it if the project has that one too.
 
 ### Rendering the page
 
@@ -84,7 +86,7 @@ Nested layouts render inside their parents, as in SvelteKit. Three layouts wrap 
 ```
 
 - Put `<svelte:head>` at the top level of a page, layout, or other component. Svelte rejects it inside elements and blocks.
-- Its content goes in the shell at `%shugo.head%`.
+- Its content goes in the document at `%shugo.head%`.
 - A component's head content comes before that of the components it renders, regardless of where its own `<svelte:head>` appears. This places outer layouts before inner layouts and pages.
 - Shugo keeps the last `<title>` in render order and puts it after the other head contributions. Set a default in the root layout and override it in individual pages.
 
