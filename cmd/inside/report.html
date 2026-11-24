@@ -189,10 +189,10 @@
   </div>
 </div>
 {{end}}{{end}}
-<h3>Page shell</h3>
-<p><code>src/site.html</code> stays in HTML. The compiler splits it at <code>%shugo.head%</code> and <code>%shugo.body%</code> into three pieces and puts them in the site skeleton's <code>shell</code>. These pieces wrap every page.</p>
+<h3>The document</h3>
+<p><code>src/document.html</code> stays in HTML. The compiler splits it at <code>%shugo.head%</code> and <code>%shugo.body%</code> into three pieces and puts them in the site skeleton's <code>shell</code>. These pieces wrap every page.</p>
 <h3>Files without templates</h3>
-{{range .Files}}{{if and (lt .Number 0) (ne .Path "shugo.json") (ne .Path "src/site.html")}}{{if .Module}}<p><b>{{.Path}}</b> — regular TypeScript; bundled as:</p><pre>{{.Module}}</pre>{{else}}<p><b>{{.Path}}</b> — not a part of the pages: a table of <code>data/</code>, a file whose name ends with <code>.table.ts</code>, or code the tables share. <code>shugo update</code> bundles the tables apart and runs them in a process of their own.</p>{{end}}{{end}}{{end}}
+{{range .Files}}{{if and (lt .Number 0) (ne .Path "shugo.json") (ne .Path "src/document.html")}}{{if .Module}}<p><b>{{.Path}}</b> — regular TypeScript; bundled as:</p><pre>{{.Module}}</pre>{{else}}<p><b>{{.Path}}</b> — not a part of the pages: a table of <code>data/</code>, a file whose name ends with <code>.table.ts</code>, or code the tables share. <code>shugo update</code> bundles the tables apart and runs them in a process of their own.</p>{{end}}{{end}}{{end}}
 <h3>Routes</h3>
 <table><tr><th>№</th><th>URL</th><th>Page file</th><th>Outer layouts</th></tr>
 {{range $i, $r := .Compiled.Site.Routes}}<tr id="route-{{$i}}"><td>{{$i}}</td><td class="mono">{{$r.Pattern}}</td><td>{{(index $.Compiled.Site.Files $r.File).Path}}</td><td>{{range $r.Layouts}}{{(index $.Compiled.Site.Files .).Path}} {{end}}</td></tr>{{end}}
@@ -314,7 +314,7 @@
 </table>
 
 <h2 id="story">6. A page from record to HTML</h2>
-<p>Page <b>{{.Story.Path}}</b>. The server writes the opening of the shell from <code>src/site.html</code>, loads the page record, and starts at the root block. It copies each block's HTML and fills any holes. A shared block comes from its own record, a snippet comes from the call site's record, and an island contributes HTML and hydration data. The tables below show each block's pieces.</p>
+<p>Page <b>{{.Story.Path}}</b>. The server writes the opening of the shell from <code>src/document.html</code>, loads the page record, and starts at the root block. It copies each block's HTML and fills any holes. A shared block comes from its own record, a snippet comes from the call site's record, and an island contributes HTML and hydration data. The tables below show each block's pieces.</p>
 <p>The server tracks what blocks contribute to <code>&lt;head&gt;</code> and which <code>&lt;title&gt;</code> was last. After writing the page body and closing the shell, it writes that content, adds the stylesheet link, and inserts the result at <code>%shugo.head%</code>.</p>
 {{range .Story.Blocks}}
 <div class="card"><h4>Block {{.Index}}: {{if .Use}}reference to <a href="#shared-{{.Shared}}">shared block {{.Shared}}</a> {{.SharedName}}{{else}}HTML{{end}}</h4>

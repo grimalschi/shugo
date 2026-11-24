@@ -15,13 +15,13 @@ import (
 
 // The folders and files every project has by the same names.
 const (
-	Settings = "shugo.json"    // the settings of the project
-	Source   = "src"           // the code of the site: pages, components, modules, styles
-	Pages    = "src/pages"     // the pages and their layouts
-	Shell    = "src/site.html" // the document every page stands in
-	Public   = "public"        // files that go to the site as they are
-	Tables   = "data"          // the tables of the data database, *.table.ts, with their code and files, beside the site
-	Output   = "_build"        // everything the framework writes
+	Settings = "shugo.json"        // the settings of the project
+	Source   = "src"               // the code of the site: pages, components, modules, styles
+	Pages    = "src/pages"         // the pages and their layouts
+	Document = "src/document.html" // the document every page stands in
+	Public   = "public"            // files that go to the site as they are
+	Tables   = "data"              // the tables of the data database, *.table.ts, with their code and files, beside the site
+	Output   = "_build"            // everything the framework writes
 	// Database is where the data database of a project with tables lies,
 	// unless shugo.json names another: Shugo's own, as the store is.
 	Database = "_build/data.db"

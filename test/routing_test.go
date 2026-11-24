@@ -1,15 +1,19 @@
 package test
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/grimalschi/shugo/internal/cli"
 	"github.com/grimalschi/shugo/internal/compile"
+	"github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/skeleton"
 )
 
 const layouts = `
--- src/site.html --
+-- src/document.html --
 <html><head><meta charset="utf-8">%shugo.head%</head><body>%shugo.body%</body></html>
 -- src/pages/+layout.svelte --
 <script>
@@ -47,7 +51,7 @@ let { children } = $props()
 func TestLayouts(t *testing.T) {
 	s := newSite(t, layouts)
 	report := s.build()
-	// What <svelte:head> gives goes to the place %shugo.head% of the shell,
+	// What <svelte:head> gives goes to the place %shugo.head% of the document,
 	// in the order of the document, the outer layouts first; of the titles
 	// the page keeps the last, its own, and it stands after the rest: so
 	// Svelte does.
@@ -244,12 +248,13 @@ const Shown = Countdown
 	expect(t, s.page("/"), "<b>1</b><b>0</b> <p><div>block</div></p>")
 }
 
-// Every page stands in the shell of src/site.html, copied as it is: the
-// page goes to the place %shugo.body%, what its templates give the head to
-// %shugo.head%. A project without the file gets the shell of the framework.
-func TestShell(t *testing.T) {
+// Every page stands in the document of src/document.html, copied as it is:
+// the page goes to the place %shugo.body%, what its templates give the head
+// to %shugo.head%. A project without the file gets the document of the
+// framework.
+func TestDocument(t *testing.T) {
 	s := newSite(t, `
--- src/site.html --
+-- src/document.html --
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8">%shugo.head%</head>
@@ -261,25 +266,25 @@ func TestShell(t *testing.T) {
 	s.build()
 	expect(t, s.page("/"), "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"a\" content=\"b\"/><title>Two</title></head>\n<body class=\"site\"><p>x</p></body>\n</html>")
 
-	// The shell is a source of the project: a change of it is a change of
-	// the compiled project.
+	// The document is a source of the project: a change of it is a change
+	// of the compiled project.
 	s.write(`
--- src/site.html --
+-- src/document.html --
 <html><head>%shugo.head%</head><body><div id="app">%shugo.body%</div></body></html>`)
 	if changed, err := compile.Changed(s.project()); err != nil || !changed {
-		t.Errorf("a new shell is not seen: %v, %v", changed, err)
+		t.Errorf("a new document is not seen: %v, %v", changed, err)
 	}
 	s.build()
 	expect(t, s.page("/"), `<html><head><meta name="a" content="b"/><title>Two</title></head><body><div id="app"><p>x</p></div></body></html>`)
 
-	s.remove("src/site.html")
+	s.remove(project.Document)
 	s.build()
 	expect(t, s.page("/"), strings.NewReplacer(skeleton.HeadPlace, `<meta name="a" content="b"/><title>Two</title>`, skeleton.BodyPlace, "<p>x</p>").Replace(skeleton.DefaultShell))
 }
 
-// The document around the pages is written once, in src/site.html: a
+// The document around the pages is written once, in src/document.html: a
 // template that writes it is told where it goes.
-func TestShellMistakes(t *testing.T) {
+func TestDocumentMistakes(t *testing.T) {
 	for _, c := range []struct{ name, files, want string }{
 		{"a layout that writes the document", `
 -- src/pages/+layout.svelte --
@@ -288,23 +293,23 @@ let { children } = $props()
 </script>
 <html><body>{@render children()}</body></html>
 -- src/pages/index.svelte --
-<p>x</p>`, "src/pages/+layout.svelte:4:1: <html> is written in src/site.html, the shell of every page"},
+<p>x</p>`, "src/pages/+layout.svelte:4:1: <html> is written in src/document.html, the document every page stands in"},
 		{"a page that writes a head", `
 -- src/pages/index.svelte --
-<head><title>x</title></head><p>x</p>`, "<head> is written in src/site.html"},
+<head><title>x</title></head><p>x</p>`, "<head> is written in src/document.html"},
 		{"a doctype", `
 -- src/pages/index.svelte --
-<!doctype html><p>x</p>`, "<!doctype html> is written in src/site.html"},
-		{"a shell without the place of the page", `
--- src/site.html --
+<!doctype html><p>x</p>`, "<!doctype html> is written in src/document.html"},
+		{"a document without the place of the page", `
+-- src/document.html --
 <html><head>%shugo.head%</head><body></body></html>
 -- src/pages/index.svelte --
-<p>x</p>`, "src/site.html: %shugo.body% must stand once, where the page goes, and stands 0 times"},
+<p>x</p>`, "src/document.html: %shugo.body% must stand once, where the page goes, and stands 0 times"},
 		{"places the other way round", `
--- src/site.html --
+-- src/document.html --
 %shugo.body%%shugo.head%
 -- src/pages/index.svelte --
-<p>x</p>`, "src/site.html: %shugo.head% must stand before %shugo.body%"},
+<p>x</p>`, "src/document.html: %shugo.head% must stand before %shugo.body%"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := newSite(t, c.files).tryBuild()
@@ -314,6 +319,41 @@ let { children } = $props()
 			if err != nil && strings.Contains(err.Error(), "\n") {
 				t.Errorf("one mistake is told more than once:\n%v", err)
 			}
+		})
+	}
+}
+
+// A file with the name the document had before, or has in SvelteKit, would be
+// taken for the document, and nothing would read it: a site with such a file
+// is not built, and the error, at the file, says where it goes.
+func TestStrayDocuments(t *testing.T) {
+	for _, c := range []struct{ path, why, rename string }{
+		{"src/site.html", "the document every page stands in is called src/document.html now", "rename this file"},
+		{"src/app.html", "this is how SvelteKit names the document every page stands in, and Shugo names it src/document.html", "rename this file, and write %shugo.head% and %shugo.body% in it"},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			s := newSite(t, `
+-- src/pages/index.svelte --
+<p>x</p>`)
+			s.store.Close() // the commands open the store themselves
+			stands := func(want ...cli.Problem) {
+				t.Helper()
+				told, _ := status(t, s.root)
+				if !slices.EqualFunc(told.Errors, want, func(a, b cli.Problem) bool { return reflect.DeepEqual(a, b) }) {
+					t.Errorf("\n got: %+v\nwant: %+v", told.Errors, want)
+				}
+			}
+			stands()
+
+			// It comes to a site that is built already: that is a change too.
+			s.write("-- " + c.path + " --\n<html lang=\"fr\"></html>")
+			stands(cli.Problem{File: c.path, Message: c.why + "; the project has it: remove this file"})
+
+			s.remove(project.Document)
+			stands(cli.Problem{File: c.path, Message: c.why + ": " + c.rename})
+
+			s.remove(c.path)
+			stands()
 		})
 	}
 }

@@ -16,7 +16,7 @@ The `tap.sh` wrapper captures messages between Go and JavaScript. Shugo runs it 
 | `src/pages/products/[slug].svelte` | Data-driven page: a query supplies the list of URLs, and each page displays the product and its variants. |
 | `src/pages/categories/[id].svelte` | Category page with product cards. |
 | `src/pages/index.svelte` | Home page with cards for all products. |
-| `src/site.html` | Shell for every page, with `<html>`, `<head>`, and `<body>`. The pages' `<svelte:head>` content goes into `%shugo.head%`, and the page itself goes into `%shugo.body%`. |
+| `src/document.html` | The document every page stands in, with `<html>`, `<head>`, and `<body>`. The pages' `<svelte:head>` content goes into `%shugo.head%`, and the page itself goes into `%shugo.body%`. |
 | `src/pages/+layout.svelte` | Layout with a header. |
 | `src/components/Header.svelte` | Shared block with no parameters that displays navigation and counts. |
 | `src/components/ProductCard.svelte` | Shared block keyed by product. |

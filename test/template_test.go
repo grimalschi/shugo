@@ -358,7 +358,7 @@ export { default as Title } from "./Title.svelte"
 
 func TestStyles(t *testing.T) {
 	s := newSite(t, `
--- src/site.html --
+-- src/document.html --
 <html><head><title>T</title>%shugo.head%</head><body>%shugo.body%</body></html>
 -- src/pages/+layout.svelte --
 <script>

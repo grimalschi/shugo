@@ -17,11 +17,11 @@ import (
 // snippets and <svelte:element>; 3 writes addresses as they are, as Svelte
 // does, and has no operation of its own for them; 4 puts the head of a page
 // together where the <head> ends, and layouts show no head of their own; 5
-// puts every page into the shell of src/site.html; 7 writes Svelte islands
-// and keeps the programs of those shown on request, with the searches they
-// are bound to; 8 has no templates: Svelte renders the pages, and they are
-// kept as HTML; 9 tells of a file that is shared where the place gives it
-// no context of Svelte. 6 was a format of the experiment with islands.
+// puts every page into the shell of the site; 7 writes Svelte islands and
+// keeps the programs of those shown on request, with the searches they are
+// bound to; 8 has no templates: Svelte renders the pages, and they are kept
+// as HTML; 9 tells of a file that is shared where the place gives it no
+// context of Svelte. 6 was a format of the experiment with islands.
 const Version = 9
 
 // Site is a whole compiled project.
@@ -94,7 +94,7 @@ type Segment struct {
 	Rest  string `json:"rest,omitempty"`
 }
 
-// Shell is the document every page stands in, src/site.html: its markup
+// Shell is the document every page stands in, src/document.html: its markup
 // before the place of the head, %shugo.head%, between it and the place of
 // the body, %shugo.body%, and after that.
 type Shell struct {
@@ -109,7 +109,7 @@ const (
 	BodyPlace = "%shugo.body%"
 )
 
-// DefaultShell is the shell of a project without src/site.html.
+// DefaultShell is the document of a project without src/document.html.
 const DefaultShell = `<!doctype html>
 <html>
   <head>
@@ -123,7 +123,7 @@ const DefaultShell = `<!doctype html>
 </html>
 `
 
-// ParseShell cuts the text of a shell at its two places.
+// ParseShell cuts the text of a document at its two places.
 func ParseShell(text string) (Shell, error) {
 	for _, p := range []struct{ place, what string }{{HeadPlace, "what the templates give the <head>"}, {BodyPlace, "the page"}} {
 		if n := strings.Count(text, p.place); n != 1 {

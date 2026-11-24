@@ -107,7 +107,7 @@ func TestMistakes(t *testing.T) {
 		{`<g-if cond={true}>x</g-if>`, "there is no <g-if>: write {#if condition}"},
 		{`<div><slot /></div>`, "there is no <slot>: write {@render children?.()}"},
 		{`<script>import C from "./c.svelte"</script><C><b slot="x">t</b></C>`, `slot="…" is a part of the slots of Svelte 4`},
-		{`<html><body><p>x</p></body></html>`, "1:1: <html> is written in src/site.html"},
+		{`<html><body><p>x</p></body></html>`, "1:1: <html> is written in src/document.html"},
 		{"<script>\nconst items = await Promise.resolve([1])\n</script>", "a page is computed without waiting"},
 		{`<script>export function getStaticPaths() { return [] }</script>`, "getStaticPaths goes into <script module>"},
 		{`<p>{#if x}</p>`, "1:11: `</p>` attempted to close an element that was not open"},

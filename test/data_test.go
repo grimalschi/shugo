@@ -676,7 +676,7 @@ func TestLayoutKeptForEveryPage(t *testing.T) {
 	s := newSite(t, `
 -- shugo.json --
 {"database": "data/shop.db"}
--- src/site.html --
+-- src/document.html --
 <html><head><meta charset="utf-8">%shugo.head%</head><body>%shugo.body%</body></html>
 -- src/pages/+layout.svelte --
 <script>

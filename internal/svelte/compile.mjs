@@ -442,12 +442,12 @@ class Look {
     }
   }
 
-  // shell tells, once for a template, that it writes the document around
-  // the pages, which src/site.html writes.
-  shell(node) {
-    if (this.toldShell) return;
-    this.toldShell = true;
-    this.error(node.start, `${this.source.slice(node.start, this.source.indexOf('>', node.start) + 1)} is written in src/site.html, the shell of every page: a layout starts with what goes into the <body>, and a page gives the <head> what it needs with <svelte:head>`);
+  // document tells, once for a template, that it writes the document around
+  // the pages, which src/document.html writes.
+  document(node) {
+    if (this.toldDocument) return;
+    this.toldDocument = true;
+    this.error(node.start, `${this.source.slice(node.start, this.source.indexOf('>', node.start) + 1)} is written in src/document.html, the document every page stands in: a layout starts with what goes into the <body>, and a page gives the <head> what it needs with <svelte:head>`);
   }
 
   script(script, module) {
@@ -538,7 +538,7 @@ class Look {
         if (inside.includes('select')) this.facts.select = true;
         break;
       case 'RegularElement':
-        if (['!doctype', 'html', 'head', 'body'].includes(node.name.toLowerCase()) && !inside.includes('svg')) this.shell(node);
+        if (['!doctype', 'html', 'head', 'body'].includes(node.name.toLowerCase()) && !inside.includes('svg')) this.document(node);
         this.notBound(node);
         break;
       case 'SvelteComponent':

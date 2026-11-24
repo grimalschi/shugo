@@ -21,7 +21,7 @@ import (
 const small = `
 -- shugo.json --
 {"redirects": {"/old": "/about"}}
--- src/site.html --
+-- src/document.html --
 <html><head><title>T</title>%shugo.head%</head><body>%shugo.body%</body></html>
 -- src/pages/+layout.svelte --
 <script>

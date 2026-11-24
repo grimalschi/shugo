@@ -235,7 +235,7 @@ func sources(project string, c *compiled) ([]sourceFile, error) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(rel, ".svelte") && !strings.HasSuffix(rel, ".ts") && rel != "shugo.json" && rel != shugoproject.Shell {
+		if !strings.HasSuffix(rel, ".svelte") && !strings.HasSuffix(rel, ".ts") && rel != "shugo.json" && rel != shugoproject.Document {
 			return nil
 		}
 		source, err := os.ReadFile(path)
@@ -260,7 +260,7 @@ func order(path string) string {
 	switch {
 	case path == "shugo.json":
 		return "0"
-	case path == shugoproject.Shell:
+	case path == shugoproject.Document:
 		return "1"
 	case strings.HasPrefix(path, "src/pages/"):
 		return "1" + path

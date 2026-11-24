@@ -388,7 +388,7 @@ func TestStatusSeesSourcesOutsideTheProject(t *testing.T) {
 	}
 	share(`["a", "b"]`)
 	s := openSite(t, filepath.Join(base, "site"))
-	s.write("-- " + project.Shell + " --\n" + bareShell)
+	s.write("-- " + project.Document + " --\n" + bareDocument)
 	s.write(`-- src/pages/[slug].svelte --
 <script module>
 import { slugs } from "../../../shared/slugs"

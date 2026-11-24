@@ -56,6 +56,9 @@ type Result struct {
 
 // Build compiles the project and writes the result under its output folder.
 func Build(p *project.Project) (*Result, error) {
+	if err := checkStrays(p); err != nil {
+		return nil, err
+	}
 	paths, err := p.Templates()
 	if err != nil {
 		return nil, err
@@ -88,7 +91,7 @@ func Build(p *project.Project) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	shell, err := b.readShell()
+	shell, err := b.readDocument()
 	if err != nil {
 		return nil, err
 	}
@@ -241,8 +244,9 @@ type sources struct {
 // tracking; 3 takes search from the module shugo and drops shugo:catalog; 4
 // has Svelte compile the templates; 5 counts the files of the package
 // manager in every project; 6 bundles the packages of npm with the code; 7
-// takes Svelte from its package, which the package shugo depends on.
-const sourcesRevision = 7
+// takes Svelte from its package, which the package shugo depends on; 8 reads
+// the document from src/document.html.
+const sourcesRevision = 8
 
 // packageFiles tell which packages of npm the project has. The packages
 // that the code of the site imports are bundled with it, and their files
@@ -253,12 +257,17 @@ var packageFiles = []string{"package.json", "bun.lock", "package-lock.json", "pn
 // sources hashes the files of the project that the compiled result depends on.
 func (b *builder) sources(bundled []string) sources {
 	out := sources{Templates: b.paths, Modules: b.modules, Files: map[string]string{}, Format: skeleton.Version, Svelte: svelte.Version, Revision: sourcesRevision}
-	// A template and the shell count as they were read: they may have
+	// A template and the document count as they were read: they may have
 	// changed since.
 	for _, unit := range b.units {
 		out.Files[unit.path] = digest([]byte(unit.source))
 	}
-	out.Files[project.Shell] = b.shell
+	out.Files[project.Document] = b.document
+	// A file that would be taken for the document is not there: one that
+	// comes to be is a change, for the build to tell of it.
+	for _, stray := range strays {
+		out.Files[stray.path] = ""
+	}
 	for _, name := range slices.Concat(bundled, []string{project.Settings}, packageFiles) {
 		if _, read := out.Files[name]; !read {
 			out.Files[name] = hashFile(b.project.Path(filepath.FromSlash(name)))
@@ -267,23 +276,55 @@ func (b *builder) sources(bundled []string) sources {
 	return out
 }
 
-// readShell reads the shell every page stands in: src/site.html, or the
-// one of the framework. It keeps the hash of what it read, as hashFile
-// writes it.
-func (b *builder) readShell() (skeleton.Shell, error) {
+// readDocument reads the document every page stands in, src/document.html,
+// or takes the one of the framework, and cuts it into the shell of the
+// pages. It keeps the hash of what it read, as hashFile writes it.
+func (b *builder) readDocument() (skeleton.Shell, error) {
 	text := skeleton.DefaultShell
-	data, err := os.ReadFile(b.project.Path(filepath.FromSlash(project.Shell)))
+	data, err := os.ReadFile(b.project.Path(filepath.FromSlash(project.Document)))
 	switch {
 	case err == nil:
-		text, b.shell = string(data), digest(data)
+		text, b.document = string(data), digest(data)
 	case !errors.Is(err, fs.ErrNotExist):
 		return skeleton.Shell{}, err
 	}
 	shell, err := skeleton.ParseShell(text)
 	if err != nil {
-		return skeleton.Shell{}, fmt.Errorf("%s: %w", project.Shell, err)
+		return skeleton.Shell{}, fmt.Errorf("%s: %w", project.Document, err)
 	}
 	return shell, nil
+}
+
+// strays are the files that would be taken for the document, and that
+// nothing reads: what the document was called before 24 November 2026, and
+// what SvelteKit calls it.
+var strays = []struct{ path, why, rename string }{
+	{"src/site.html", "the document every page stands in is called " + project.Document + " now", "rename this file"},
+	{"src/app.html", "this is how SvelteKit names the document every page stands in, and Shugo names it " + project.Document,
+		"rename this file, and write " + skeleton.HeadPlace + " and " + skeleton.BodyPlace + " in it"},
+}
+
+// checkStrays tells of the strays a project has: without a word, its pages
+// would stand in another document than its author wrote.
+func checkStrays(p *project.Project) error {
+	is := func(name string) bool {
+		info, err := os.Stat(p.Path(filepath.FromSlash(name)))
+		return err == nil && !info.IsDir()
+	}
+	var errs Errors
+	for _, stray := range strays {
+		switch {
+		case !is(stray.path):
+		case is(project.Document):
+			errs = append(errs, &Error{Path: stray.path, Message: stray.why + "; the project has it: remove this file"})
+		default:
+			errs = append(errs, &Error{Path: stray.path, Message: stray.why + ": " + stray.rename})
+		}
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	return nil
 }
 
 // hashFile returns a hash of the content of a file, or nothing if it cannot
@@ -366,8 +407,9 @@ type builder struct {
 	// modules are the modules among the pages that give files, sorted.
 	// Their numbers follow those of the templates.
 	modules []string
-	// shell is the hash of src/site.html as it was read; empty without it.
-	shell string
+	// document is the hash of src/document.html as it was read; empty
+	// without it.
+	document string
 	// sveltePackage is the package svelte the build takes Svelte from, and
 	// svelte its compilers, which compile the templates, the islands and the
 	// modules with runes; see compilers.
