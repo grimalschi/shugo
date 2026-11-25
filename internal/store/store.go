@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ import (
 
 	"github.com/grimalschi/shugo/internal/record"
 )
+
+// Filename is the file that holds the built site in its output folder.
+const Filename = "store.db"
 
 // layout names the set of tables below. A store laid out in another way is
 // emptied: it holds nothing that a build cannot make again.
@@ -123,12 +127,40 @@ func Open(path string) (*Store, error) {
 		s.write.Close()
 		return nil, err
 	}
+	s.initReaders()
+	return s, nil
+}
+
+// OpenReadOnly opens an existing site store without creating or migrating it.
+func OpenReadOnly(path string) (*Store, error) {
+	options := url.Values{
+		"mode":    {"ro"},
+		"_pragma": {"busy_timeout(10000)", "mmap_size(1073741824)"},
+	}
+	uri := url.URL{Scheme: "file", OmitHost: true, Path: filepath.ToSlash(path), RawQuery: options.Encode()}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	var version []byte
+	if err = db.QueryRow("SELECT value FROM meta WHERE name = ?", metaLayout).Scan(&version); err == nil && string(version) != layout {
+		err = errors.New("incompatible layout: run `shugo build` first")
+	}
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	s := &Store{read: db}
+	s.initReaders()
+	return s, nil
+}
+
+func (s *Store) initReaders() {
 	readers := 2 * runtime.GOMAXPROCS(0)
 	s.readers, s.opened = make(chan *pooled, readers), make(chan struct{}, readers)
 	for range readers {
 		s.opened <- struct{}{}
 	}
-	return s, nil
 }
 
 // lay makes the tables of the store, in place of tables laid out in another way.
@@ -197,7 +229,11 @@ func (s *Store) Close() error {
 			drained = true
 		}
 	}
-	return errors.Join(append(errs, s.read.Close(), s.write.Close())...)
+	errs = append(errs, s.read.Close())
+	if s.write != nil {
+		errs = append(errs, s.write.Close())
+	}
+	return errors.Join(errs...)
 }
 
 // reading takes a connection of reading: a free one, a new one while there
@@ -559,6 +595,9 @@ type Update struct {
 
 // Update starts a change. It waits for an update that is under way.
 func (s *Store) Update() (*Update, error) {
+	if s.write == nil {
+		return nil, errors.New("store is read-only")
+	}
 	tx, err := s.write.Begin()
 	if err != nil {
 		return nil, err

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/grimalschi/shugo/internal/compile"
+	"github.com/grimalschi/shugo/internal/project"
 )
 
 // Server answers requests for the pages and the files of one site. A page
@@ -28,6 +29,14 @@ type Server struct {
 	Search *Search
 	// Failed is called with every error that a visitor sees as a status 500.
 	Failed func(error)
+}
+
+// SetProjectFiles connects the server to the published files and search indices.
+func (s *Server) SetProjectFiles(folder string) {
+	output := filepath.Join(folder, project.Output)
+	s.Public = filepath.Join(folder, project.Public)
+	s.Assets = filepath.Join(output, compile.Assets)
+	s.Search = NewSearch(output)
 }
 
 // The page shown for an address that has no page.
