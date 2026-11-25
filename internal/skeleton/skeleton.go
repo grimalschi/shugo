@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -21,20 +22,22 @@ import (
 // keeps the programs of those shown on request, with the searches they are
 // bound to; 8 has no templates: Svelte renders the pages, and they are kept
 // as HTML; 9 tells of a file that is shared where the place gives it no
-// context of Svelte. 6 was a format of the experiment with islands.
-const Version = 9
+// context of Svelte; 10 has SPAs, which live in the browser. 6 was a format
+// of the experiment with islands.
+const Version = 10
 
 // Site is a whole compiled project.
 type Site struct {
 	Version int `json:"version"`
-	// Files are the templates and the modules among the pages, by number.
+	// Files are the templates, the modules among the pages and the SPAs, by
+	// number.
 	Files  []File  `json:"files"`
 	Routes []Route `json:"routes"`
 	// Shell is the document every page stands in.
 	Shell Shell `json:"shell"`
 	// Mounts is markup the framework adds to pages by name: under "head" at
-	// the end of the head, as the links to style sheets, and under "body" at
-	// the end of the body.
+	// the end of the head, as the link to the style sheet of the pages, and
+	// under "body" at the end of the body.
 	Mounts map[string]string `json:"mounts,omitempty"`
 	// Origin is the address of the site: "https://example.com".
 	Origin string `json:"origin,omitempty"`
@@ -52,7 +55,8 @@ type Site struct {
 	Search bool `json:"search,omitempty"`
 }
 
-// File is one compiled template, or a module among the pages.
+// File is one compiled template, a module among the pages, or an SPA: its
+// folder, or its file.
 type File struct {
 	Path string `json:"path"`
 	// Shared tells that the template shows the same on every page when it is
@@ -68,7 +72,7 @@ type File struct {
 }
 
 // Route is one file among the pages and the addresses it gives: a page of
-// templates, or a module that gives files of another type.
+// templates, a module that gives files of another type, or an SPA.
 type Route struct {
 	File     int       `json:"file"`
 	Pattern  string    `json:"pattern"` // "/products/[slug]", "/sitemap.xml"
@@ -78,6 +82,88 @@ type Route struct {
 	Extension string `json:"extension,omitempty"`
 	// Layouts are the files wrapped around the page, the outermost first.
 	Layouts []int `json:"layouts"`
+	// Spa is set for the route of an SPA, which has one page: the document
+	// that shows all its screens, in the browser.
+	Spa *Spa `json:"spa,omitempty"`
+}
+
+// Spa is what the server knows of an SPA: at which addresses it has a
+// screen. It answers all of them with one document, and what the document
+// shows there, the browser knows alone.
+type Spa struct {
+	// Below tells that the addresses below that of the SPA are its own too,
+	// with a screen or without: it is a folder, and not a page.
+	Below   bool     `json:"below,omitempty"`
+	Screens []Screen `json:"screens"`
+	// Head is the markup the framework adds at the end of the head of the
+	// document, in place of that of the pages: see Mounts.
+	Head string `json:"head,omitempty"`
+}
+
+// Screen is a screen of an SPA, by the addresses it is shown at.
+type Screen struct {
+	Pattern  string    `json:"pattern"` // "/admin/products/[id]"
+	Segments []Segment `json:"segments"`
+}
+
+// Spa returns the SPA that an address, as a request writes it, belongs to:
+// the address of its document, and whether a screen of it is shown there. ok
+// is false for an address of no SPA. The browser looks an address up the same
+// way: find in internal/jsrt/spa/find.js.
+func (s *Site) Spa(escaped string) (document string, screen, ok bool) {
+	var parts []string
+	if escaped != "/" {
+		for _, part := range strings.Split(strings.TrimPrefix(escaped, "/"), "/") {
+			part, err := url.PathUnescape(part)
+			if err != nil || part == "" {
+				return "", false, false
+			}
+			parts = append(parts, part)
+		}
+	}
+	for i := range s.Routes {
+		r := &s.Routes[i]
+		if r.Spa == nil || len(parts) < len(r.Segments) || (len(parts) > len(r.Segments) && !r.Spa.Below) || !fits(r.Segments, parts[:len(r.Segments)]) {
+			continue
+		}
+		for _, one := range r.Spa.Screens {
+			if fits(one.Segments, parts) {
+				return r.Pattern, true, true
+			}
+		}
+		return r.Pattern, false, true
+	}
+	return "", false, false
+}
+
+// Fits tells whether an address is one the route can give.
+func (r *Route) Fits(path string) bool {
+	if r.Extension != "" {
+		var named bool
+		if path, named = strings.CutSuffix(path, r.Extension); !named || strings.HasSuffix(path, "/") {
+			return false
+		}
+	}
+	var parts []string
+	if path != "/" {
+		parts = strings.Split(path[1:], "/")
+	}
+	return fits(r.Segments, parts)
+}
+
+// fits tells whether the parts of an address are what segments name.
+func fits(segments []Segment, parts []string) bool {
+	for at, segment := range segments {
+		switch {
+		case segment.Rest != "":
+			// The rest takes what the segments after it leave, be it nothing.
+			return len(parts) >= len(segments)-at-1
+		case len(parts) == 0 || (segment.Text != "" && segment.Text != parts[0]):
+			return false
+		}
+		parts = parts[1:]
+	}
+	return len(parts) == 0
 }
 
 // FileRoute tells whether a route of the site is that of a module among the

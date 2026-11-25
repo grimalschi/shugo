@@ -31,6 +31,7 @@ const (
 const (
 	TemplateExtension = ".svelte"        // a page, a layout or a component
 	IslandSuffix      = ".island.svelte" // a component that also runs in the browser
+	SpaSuffix         = ".spa"           // of a folder among the pages, or of a page before .svelte: an SPA
 	TableSuffix       = ".table"         // before .ts or .js: a table of data/
 	legacyExtension   = ".shugo"         // what templates ended with before 22 November 2026
 )
@@ -38,6 +39,31 @@ const (
 // IsIsland reports whether a source file declares a Svelte island.
 func IsIsland(path string) bool {
 	return strings.HasSuffix(path, IslandSuffix)
+}
+
+// SpaOf returns the SPA a file among the pages is a part of, by their paths
+// from the root of the project: the folder named x.spa it lies in, or the
+// file itself when it is a page named x.spa.svelte. Nothing for any other
+// file.
+func SpaOf(path string) string {
+	rel, inPages := strings.CutPrefix(path, Pages+"/")
+	if !inPages {
+		return ""
+	}
+	at := Pages
+	for {
+		name, rest, deeper := strings.Cut(rel, "/")
+		at += "/" + name
+		switch {
+		case deeper && strings.HasSuffix(name, SpaSuffix):
+			return at
+		case !deeper && strings.HasSuffix(name, SpaSuffix+TemplateExtension):
+			return at
+		case !deeper:
+			return ""
+		}
+		rel = rest
+	}
 }
 
 // IsModule tells whether a file is a module of code: among the pages, a
@@ -174,25 +200,89 @@ func TableName(file string) string {
 }
 
 // Templates returns the sorted regular .svelte files in src/. Islands enter
-// the compiler through imports. The paths are relative to the root and use
-// "/". A template of the old extension .shugo is an error that says to
-// rename it.
+// the compiler through imports, and the files of SPAs are code for the
+// browser: see Spas. The paths are relative to the root and use "/". A
+// template of the old extension .shugo is an error that says to rename it,
+// and so is one named as an SPA that lies where none can be.
 func (p *Project) Templates() ([]string, error) {
 	return p.files(Source, func(rel string) (bool, error) {
 		if base, legacy := strings.CutSuffix(rel, legacyExtension); legacy {
 			return false, fmt.Errorf("%s: rename this template to %s and update its imports", rel, base+TemplateExtension)
 		}
-		return strings.HasSuffix(rel, TemplateExtension) && !IsIsland(rel), nil
+		if !strings.HasSuffix(rel, TemplateExtension) || IsIsland(rel) {
+			return false, nil
+		}
+		if err := straySpa(rel); err != nil {
+			return false, err
+		}
+		return SpaOf(rel) == "", nil
 	})
+}
+
+// straySpa tells of a template named as an SPA, or in a folder named so,
+// that does not lie among the pages: an SPA is a section of the site, and a
+// component has no address.
+func straySpa(rel string) error {
+	if strings.HasPrefix(rel, Pages+"/") {
+		return nil
+	}
+	parts := strings.Split(rel, "/")
+	last := len(parts) - 1
+	if name, ok := strings.CutSuffix(parts[last], SpaSuffix+TemplateExtension); ok {
+		return fmt.Errorf("%s: an SPA is a page or a folder of %s/, which has an address; a component that runs in the browser is an island: name it %s%s", rel, Pages, name, IslandSuffix)
+	}
+	for i, part := range parts[:last] {
+		if strings.HasSuffix(part, SpaSuffix) {
+			return fmt.Errorf("%s: an SPA is a page or a folder of %s/, which has an address: move %s/ there", rel, Pages, strings.Join(parts[:i+1], "/"))
+		}
+	}
+	return nil
+}
+
+// Spa is a section of the site, or a page of it, that lives in the browser
+// alone.
+type Spa struct {
+	Path string // its folder, src/pages/admin.spa, or its file, src/pages/login.spa.svelte
+	// Files are its .svelte files, sorted: its screens, their layouts, and
+	// what lies beside them. Modules are the .ts and .js files there, code
+	// for the browser.
+	Files, Modules []string
+}
+
+// Spas returns the SPAs of the project, sorted by their paths.
+func (p *Project) Spas() ([]Spa, error) {
+	files, err := p.files(Pages, func(rel string) (bool, error) {
+		return (IsModule(rel) || strings.HasSuffix(rel, TemplateExtension) && !IsIsland(rel)) && SpaOf(rel) != "", nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Spa
+	at := map[string]int{}
+	for _, file := range files {
+		path := SpaOf(file)
+		if _, known := at[path]; !known {
+			at[path] = len(out)
+			out = append(out, Spa{Path: path})
+		}
+		spa := &out[at[path]]
+		if IsModule(file) {
+			spa.Modules = append(spa.Modules, file)
+		} else {
+			spa.Files = append(spa.Files, file)
+		}
+	}
+	return out, nil
 }
 
 // PageModules returns the modules of code among the pages, the .ts and .js
 // files in src/pages/, as Templates returns its files: each gives files of
 // the site that are not HTML. One whose name or folder starts with _ is
-// code for others to import, and is not among them.
+// code for others to import, and is not among them; and so is one in the
+// folder of an SPA, code for the browser.
 func (p *Project) PageModules() ([]string, error) {
 	return p.files(Pages, func(rel string) (bool, error) {
-		return IsModule(rel) && !strings.Contains(strings.TrimPrefix(rel, Pages), "/_"), nil
+		return IsModule(rel) && !strings.Contains(strings.TrimPrefix(rel, Pages), "/_") && SpaOf(rel) == "", nil
 	})
 }
 

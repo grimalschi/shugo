@@ -527,29 +527,6 @@ func TestValidPath(t *testing.T) {
 	}
 }
 
-func TestFits(t *testing.T) {
-	special, slug, rest := &site.Routes[0], &site.Routes[1], &site.Routes[2]
-	nested := &skeleton.Route{Segments: []skeleton.Segment{{Text: "docs"}, {Rest: "path"}, {Text: "edit"}}}
-	sitemap := &skeleton.Route{Pattern: "/sitemap.xml", Segments: []skeleton.Segment{{Text: "sitemap"}}, Extension: ".xml"}
-	files := &skeleton.Route{Pattern: "/docs/[...path].md", Segments: []skeleton.Segment{{Text: "docs"}, {Rest: "path"}}, Extension: ".md"}
-	for _, c := range []struct {
-		route *skeleton.Route
-		path  string
-		fits  bool
-	}{
-		{special, "/special", true}, {special, "/other", false}, {special, "/special/more", false}, {special, "/", false},
-		{slug, "/special", true}, {slug, "/a/b", false}, {slug, "/", false},
-		{rest, "/", true}, {rest, "/a", true}, {rest, "/a/b/c", true},
-		{nested, "/docs/edit", true}, {nested, "/docs/a/b/edit", true}, {nested, "/docs", false}, {nested, "/blog/a/edit", false},
-		{sitemap, "/sitemap.xml", true}, {sitemap, "/sitemap", false}, {sitemap, "/sitemap.xml/a", false}, {sitemap, "/a.xml", false},
-		{files, "/docs.md", true}, {files, "/docs/a/b.md", true}, {files, "/docs/.md", false}, {files, "/docs/a", false},
-	} {
-		if got := fits(c.route, c.path); got != c.fits {
-			t.Errorf("%s fits %s: %v", c.path, c.route.Pattern, got)
-		}
-	}
-}
-
 // What a reader read is kept with it, and only the difference from what it
 // read before is told to the store.
 func TestReadings(t *testing.T) {

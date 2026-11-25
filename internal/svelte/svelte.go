@@ -110,7 +110,11 @@ type Template struct {
 	// on a static page, and Svelte compiles them for a server without a word;
 	// in an island they work. The rules are browserOnly in compile.mjs.
 	BrowserOnly []Message `json:"browserOnly"`
-	Facts       `json:"facts"`
+	// IslandErrors are the mistakes in the tags of islands: what an island on
+	// a page cannot be given. In an SPA an island is a component like any
+	// other.
+	IslandErrors []Message `json:"islandErrors"`
+	Facts        `json:"facts"`
 }
 
 // Facts are what the framework needs to know of a template.
@@ -252,6 +256,30 @@ func (c *Compiler) CompileIsland(path, source string, module, library bool) (*Is
 	return &code, c.ask(request{Path: path, Source: source, Island: true, Module: module, Library: library}, &code)
 }
 
+// BrowserCode is a component of an SPA, or a module with runes, compiled for
+// the browser alone.
+type BrowserCode struct {
+	Code string
+	Map  string // the source map of Code, as JSON
+	CSS  string // the styles of the component, scoped to it
+	// Warnings are what Svelte warns about in the file.
+	Warnings []Message
+	// Renders tells that it shows a snippet, as a layout shows the screen
+	// with {@render children()}.
+	Renders bool
+	// Paths is where its <script module> exports getStaticPaths, or nil.
+	Paths *Message
+}
+
+// CompileBrowser compiles a component of an SPA for the browser, or a module
+// with runes when module is set; a .svelte.ts file is given with its types
+// taken away. library tells that the file is of a package of npm, as for
+// CompileIsland.
+func (c *Compiler) CompileBrowser(path, source string, module, library bool) (*BrowserCode, error) {
+	var code BrowserCode
+	return &code, c.ask(request{Path: path, Source: source, Browser: true, Module: module, Library: library}, &code)
+}
+
 // LowerIsland makes the program by which Go builds the HTML of an island
 // bound to a request, from the server code of its component, as JSON. A
 // mistake is told at its place in that code.
@@ -266,6 +294,7 @@ type request struct {
 	Source  string `json:"source"`
 	Module  bool   `json:"module,omitempty"`
 	Island  bool   `json:"island,omitempty"`
+	Browser bool   `json:"browser,omitempty"`
 	Library bool   `json:"library,omitempty"`
 	Lower   bool   `json:"lower,omitempty"`
 }
@@ -378,6 +407,13 @@ func (p *Pool) CompileIsland(path, source string, module, library bool) (*Island
 	return c.CompileIsland(path, source, module, library)
 }
 
+// CompileBrowser compiles a part of an SPA with a compiler that is free.
+func (p *Pool) CompileBrowser(path, source string, module, library bool) (*BrowserCode, error) {
+	c := <-p.free
+	defer func() { p.free <- c }()
+	return c.CompileBrowser(path, source, module, library)
+}
+
 // LowerIsland makes the program of an island with a compiler that is free.
 func (p *Pool) LowerIsland(server string) (json.RawMessage, error) {
 	c := <-p.free
@@ -433,7 +469,7 @@ type Resolving struct{}
 func (p *Package) Runtime(build api.PluginBuild, browser bool) {
 	modules, which := serverModules, "a page is computed on a server"
 	if browser {
-		modules, which = browserModules, "an island runs in the browser"
+		modules, which = browserModules, "islands and SPAs run in the browser"
 	}
 	from := filepath.Dir(filepath.Dir(p.Dir)) // the folder whose node_modules holds the package
 	inside := p.Dir + string(filepath.Separator)

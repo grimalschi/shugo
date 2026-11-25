@@ -21,6 +21,7 @@ Shugo is a framework for static sites. This specification covers building and ru
 | [Data loading](data-loading.md) | Data sources and query behavior |
 | [Styles](styles.md) | Component styles, shared CSS files, and Tailwind |
 | [Page scripts](scripts.md) | Browser code and Svelte islands |
+| [SPAs](spas.md) | Sections and pages that live in the browser alone |
 | [CLI and development mode](cli.md) | The `shugo` commands and their reports |
 | [Authoring guide](authoring.md) | Quick reference for an agent creating a Shugo site |
 | [Decision log](decisions.md) | Proposed and implemented decisions, with reasoning |
@@ -28,9 +29,9 @@ Shugo is a framework for static sites. This specification covers building and ru
 
 ## General decisions
 
-- Shugo generates static sites. Routes and data are known in advance. The server assembles the response without executing project code.
+- Shugo builds the routes and data of static pages in advance. The server assembles the response without executing project code. SPA screens can match parameters and fetch data at runtime in the browser.
 - Shugo is designed for coding agents. When two approaches are otherwise viable, prefer the one on which agents make fewer mistakes. Template expressions use JavaScript for this reason.
-- Pages, layouts, and components are written as Svelte 5 components. Browser entry points use the `.island.svelte` suffix. See [Svelte islands](scripts.md#svelte-islands).
+- Pages, layouts, and components are written as Svelte 5 components. Hydrated components use `.island.svelte`. Browser-rendered pages and sections use `.spa`. [Svelte islands](scripts.md#svelte-islands) · [SPAs](spas.md)
 - Go handles project compilation, launching evaluation, and assembling pages. Since November 22, 2026, Shugo has used Svelte itself to compile and render templates under Bun or Node. Since November 23, Svelte has been an npm dependency of `shugo`.
 - Project source uses TypeScript.
 - Each stage produces an explicit output for the next stage. See the [build pipeline](../docs/build-pipeline.md).

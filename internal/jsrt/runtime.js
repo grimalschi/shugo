@@ -388,7 +388,12 @@ export function island(target) {
       }
       return value;
     });
-    const { body, head } = target.render(JSON.parse(serial));
+    let body, head;
+    try {
+      ({ body, head } = target.render(JSON.parse(serial)));
+    } catch (error) {
+      throw browserOnly(error, target.id);
+    }
     if (head) throw new Error("Put the island’s head elements in its Shugo page");
     $$renderer.push(present.record.island(JSON.stringify({
       id: target.id, url: target.url, css: target.css,
@@ -397,6 +402,23 @@ export function island(target) {
     })));
   };
 }
+
+// browserOnly tells of an island that reaches for what only a browser has as
+// the server renders it, such as localStorage, where it may do so.
+function browserOnly(error, island) {
+  const missing = error instanceof ReferenceError && /^(?:(\w+) is not defined|Can't find variable: (\w+))$/.exec(error.message);
+  if (missing && browserNames.has(missing[1] ?? missing[2])) {
+    error.message += `: the server renders ${island} before Svelte hydrates it in the browser, so it reaches for the browser in onMount or $effect`;
+  }
+  return error;
+}
+
+// The names a browser has and a server does not.
+const browserNames = new Set([
+  "window", "document", "localStorage", "sessionStorage", "location", "history", "matchMedia",
+  "requestAnimationFrame", "getComputedStyle", "customElements", "HTMLElement", "Element",
+  "IntersectionObserver", "ResizeObserver", "MutationObserver",
+]);
 
 // html is {@html …} of Svelte for the templates of the project: the markup
 // as it is, between marks, so that the comments in it stay.
@@ -506,6 +528,7 @@ class Run {
     this.send = send;
     this.files = new Map(site.files.map((file, number) => [file.path, number]));
     this.pages = new Map(); // address → the route that has the page, once the pages are listed
+    this.spas = site.routes.filter((route) => route.spa?.below); // those whose addresses go on below their own
     this.batch = [];
     this.batchSize = 0;
   }
@@ -527,6 +550,9 @@ class Run {
       try {
         for (const entry of computing({ reads, page: null, route, record: null }, () => entries(route, this.modules.get(route.file)))) {
           const path = address(route, entry.params);
+          for (const { pattern, file } of this.spas) {
+            if (path.startsWith(pattern + "/")) throw new Error(`getStaticPaths of ${route.pattern} returned the page ${path}, and the addresses below ${pattern} belong to the SPA ${site.files[file].path}`);
+          }
           const taken = this.pages.get(path);
           if (taken === index) continue;
           if (taken !== undefined && taken < index) {

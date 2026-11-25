@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 
@@ -33,8 +34,42 @@ type stylesheet struct {
 	assets, inputs []string
 }
 
+// sheets builds a sheet of each list of them, several at a time: Tailwind is
+// a program that takes its time. Equal lists give one sheet, built once.
+func (b *builder) sheets(lists [][]style) ([]stylesheet, error) {
+	type result struct {
+		stylesheet
+		err error
+	}
+	built := map[string]*result{}
+	keys := make([]string, len(lists))
+	var group sync.WaitGroup
+	for i, list := range lists {
+		var key strings.Builder
+		for _, one := range list {
+			fmt.Fprintf(&key, "%q %q %q\n", one.path, one.from, one.text)
+		}
+		keys[i] = key.String()
+		if built[keys[i]] == nil {
+			r := &result{}
+			built[keys[i]] = r
+			group.Go(func() { r.stylesheet, r.err = b.styles(list, strconv.Itoa(i)) })
+		}
+	}
+	group.Wait()
+	out := make([]stylesheet, len(lists))
+	for i, key := range keys {
+		if built[key].err != nil {
+			return nil, built[key].err
+		}
+		out[i] = built[key].stylesheet
+	}
+	return out, nil
+}
+
 // styles builds the sheet and records its public assets and source inputs.
-func (b *builder) styles(sheets []style) (stylesheet, error) {
+// work names a folder for the files of Tailwind.
+func (b *builder) styles(sheets []style, work string) (stylesheet, error) {
 	var out stylesheet
 	if len(sheets) == 0 {
 		return out, nil
@@ -59,7 +94,7 @@ func (b *builder) styles(sheets []style) (stylesheet, error) {
 	}
 	if needsTailwind {
 		var err error
-		out.sheet, err = b.tailwind(sheets)
+		out.sheet, err = b.tailwind(sheets, work)
 		return out, err
 	}
 
@@ -127,12 +162,12 @@ var assetLoaders = map[string]api.Loader{
 
 // tailwind has the Tailwind of the project build the style sheets. Tailwind
 // finds the classes itself by reading the files of the project as text.
-func (b *builder) tailwind(sheets []style) ([]byte, error) {
+func (b *builder) tailwind(sheets []style, work string) ([]byte, error) {
 	cli := b.project.Path("node_modules", ".bin", "tailwindcss")
 	if _, err := os.Stat(cli); err != nil {
 		return nil, errors.New("the style sheets use Tailwind, and it is not installed in the project: run `npm install tailwindcss @tailwindcss/cli` (or `bun add`)")
 	}
-	work := b.project.Path(project.Output, "tmp")
+	work = b.project.Path(project.Output, "tmp", work)
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return nil, err
 	}

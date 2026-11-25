@@ -28,8 +28,9 @@ type islandParts struct {
 }
 
 type islandPart struct {
-	code *svelte.IslandCode
-	err  error // the mistakes Svelte found in the file
+	code  *svelte.IslandCode
+	types *sourcemap.Map // of a .svelte.ts file, whose types were taken away
+	err   error          // the mistakes Svelte found in the file
 }
 
 type islandEntry struct {
@@ -39,6 +40,7 @@ type islandEntry struct {
 
 type islandOutput struct {
 	names    map[string]islandEntry
+	any      bool // any island may be taken: nothing is computed
 	eval     string
 	programs map[string][]skeleton.IslandOp
 	assets   []api.OutputFile
@@ -46,10 +48,14 @@ type islandOutput struct {
 	warnings Errors
 }
 
-// buildIslands registers the island entries that regular templates import.
+// buildIslands registers the island entries that the templates of pages
+// import.
 func (b *builder) buildIslands() (*islandOutput, error) {
 	roots := map[string]bool{}
 	for _, u := range b.units {
+		if !b.pagesShow(u.path) {
+			continue
+		}
 		for _, island := range u.Facts.Islands {
 			name := island.Source
 			errorf := func(format string, arguments ...any) error {
@@ -184,11 +190,11 @@ func (b *builder) sveltePlugin(entries map[string]string, client bool, compiled 
 		build.OnLoad(api.OnLoadOptions{Filter: `^shugo-island-css:`, Namespace: "shugo-island"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			// esbuild loads this module after its component.
 			path := strings.TrimPrefix(args.Path, "shugo-island-css:")
-			part, err := b.islandPart(path)
-			if err != nil {
-				return api.OnLoadResult{}, err
+			part := b.islandPart(path)
+			if part.err != nil {
+				return api.OnLoadResult{}, part.err
 			}
-			return api.OnLoadResult{Contents: &part.CSS, Loader: api.LoaderCSS, ResolveDir: filepath.Dir(path)}, nil
+			return api.OnLoadResult{Contents: &part.code.CSS, Loader: api.LoaderCSS, ResolveDir: filepath.Dir(path)}, nil
 		})
 		build.OnLoad(api.OnLoadOptions{Filter: `\.svelte(\.js|\.ts)?$`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			if stand, ok := later(args.Path, compiled); ok {
@@ -209,40 +215,34 @@ func (b *builder) sveltePlugin(entries map[string]string, client bool, compiled 
 // island, once for both bundles and all the builds of lazily. Svelte reads
 // JavaScript alone, so a .svelte.ts file loses its types first. One of a
 // package is compiled as the package has it: see CompileIsland.
-func (b *builder) islandPart(path string) (*svelte.IslandCode, error) {
+func (b *builder) islandPart(path string) islandPart {
 	rel := b.relative(path)
 	b.islands.mu.Lock()
 	defer b.islands.mu.Unlock()
 	if part, done := b.islands.parts[rel]; done {
-		return part.code, part.err
+		return part
 	}
-	code, err := b.compileIslandPart(path, rel)
+	part := b.compileIslandPart(path, rel)
 	if b.islands.parts == nil {
 		b.islands.parts = map[string]islandPart{}
 	}
-	b.islands.parts[rel] = islandPart{code, err}
-	return code, err
+	b.islands.parts[rel] = part
+	return part
 }
 
-func (b *builder) compileIslandPart(path, rel string) (*svelte.IslandCode, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	source := string(data)
-	if strings.HasSuffix(path, ".svelte.ts") {
-		stripped := api.Transform(source, api.TransformOptions{Loader: api.LoaderTS, Target: api.ESNext, Sourcefile: rel, LogLevel: api.LogLevelSilent})
-		if len(stripped.Errors) > 0 {
-			return nil, fmt.Errorf("%s: %s", rel, stripped.Errors[0].Text)
-		}
-		source = string(stripped.Code)
+func (b *builder) compileIslandPart(path, rel string) (part islandPart) {
+	var source string
+	if source, part.types, part.err = withoutTypes(path); part.err != nil {
+		return part
 	}
 	compilers, err := b.compilers()
 	if err != nil {
-		return nil, err
+		part.err = err
+		return part
 	}
 	pkg, _ := project.PackageOf(path)
-	return compilers.CompileIsland(rel, source, !strings.HasSuffix(path, ".svelte"), pkg != "")
+	part.code, part.err = compilers.CompileIsland(rel, source, !strings.HasSuffix(path, ".svelte"), pkg != "")
+	return part
 }
 
 func (b *builder) svelteLoad(path string, client bool) (api.OnLoadResult, error) {
@@ -250,22 +250,25 @@ func (b *builder) svelteLoad(path string, client bool) (api.OnLoadResult, error)
 	if id, known := b.ids[rel]; known && b.units[id].role != component {
 		return api.OnLoadResult{}, fmt.Errorf("an island cannot import the page or layout %s; extract a reusable Svelte component", rel)
 	}
-	part, err := b.islandPart(path)
+	if spa := project.SpaOf(rel); spa != "" {
+		return api.OnLoadResult{}, fmt.Errorf("an island cannot import %s, a part of the SPA %s; extract a reusable Svelte component", rel, spa)
+	}
+	part := b.islandPart(path)
 	var found svelte.Mistakes
-	if errors.As(err, &found) {
-		return api.OnLoadResult{Errors: messagesOf(rel, found, nil)}, nil
+	if errors.As(part.err, &found) {
+		return api.OnLoadResult{Errors: messagesOf(rel, found, part.types)}, nil
 	}
-	if err != nil {
-		return api.OnLoadResult{}, err
+	if part.err != nil {
+		return api.OnLoadResult{}, part.err
 	}
-	code := part.Server
+	code := part.code.Server
 	var warnings []api.Message
 	if client {
-		code = part.Client
-		if part.CSS != "" {
+		code = part.code.Client
+		if part.code.CSS != "" {
 			code += "\nimport " + quote("shugo-island-css:"+path) + ";\n"
 		}
-		warnings = messagesOf(rel, part.Warnings, nil)
+		warnings = messagesOf(rel, part.code.Warnings, part.types)
 	}
 	if strings.Contains(code, "Shugo") && readsShugo(code) {
 		return api.OnLoadResult{Errors: []api.Message{{Text: "a component inside a Svelte island cannot read Shugo; pass data as a prop",
@@ -379,17 +382,17 @@ func (b *builder) islandPrograms(paths []string, request map[string]bool) (map[s
 		if _, done := programs[path]; done {
 			return nil
 		}
-		part, err := b.islandPart(b.project.Path(filepath.FromSlash(path)))
-		if err != nil {
-			return err
+		part := b.islandPart(b.project.Path(filepath.FromSlash(path)))
+		if part.err != nil {
+			return part.err
 		}
-		lowered, err := compilers.LowerIsland(part.Server)
+		lowered, err := compilers.LowerIsland(part.code.Server)
 		var found svelte.Mistakes
 		if errors.As(err, &found) {
 			// The place of the mistake in the code of Svelte is a place in
 			// the file the code was compiled from.
 			m := found[0]
-			if origin, err := sourcemap.Parse([]byte(part.Map)); err == nil {
+			if origin, err := sourcemap.Parse([]byte(part.code.Map)); err == nil {
 				if _, line, column, ok := origin.Find(m.Line-1, m.Column-1); ok {
 					return Errors{{Path: path, Line: line + 1, Column: column + 1, Message: "request-time island: " + m.Text}}
 				}

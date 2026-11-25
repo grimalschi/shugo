@@ -99,6 +99,17 @@ func TestPage(t *testing.T) {
 	}
 }
 
+// The head of the document of an SPA ends with markup of its own.
+func TestSpaHead(t *testing.T) {
+	spa := *site
+	spa.Routes = []skeleton.Route{{Pattern: "/admin", Layouts: []int{1}, Spa: &skeleton.Spa{Head: "<meta>"}}}
+	m := &memory{}
+	got, err := Page(nil, &spa, 0, page(m), m)
+	if err != nil || !strings.Contains(string(got), "<title>Jug</title><meta></head>") || !strings.HasSuffix(string(got), "<script></script></body></html>") {
+		t.Errorf("%s %v", got, err)
+	}
+}
+
 // The file a module gives is its text, as it is.
 func TestFiles(t *testing.T) {
 	m := &memory{}

@@ -47,3 +47,17 @@ func mistakes(path string, found svelte.Mistakes) Errors {
 	}
 	return out
 }
+
+// once returns the errors with each one told once: Svelte compiles a file
+// that pages, islands and SPAs share for each of them, and warns every time.
+func (es Errors) once() Errors {
+	var out Errors
+	told := map[Error]bool{}
+	for _, e := range es {
+		if !told[*e] {
+			told[*e] = true
+			out = append(out, e)
+		}
+	}
+	return out
+}

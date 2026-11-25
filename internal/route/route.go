@@ -106,6 +106,61 @@ func Parse(file string) (Route, bool, error) {
 	return r, true, nil
 }
 
+// ParseSpa reads the path of an SPA under src/pages/: a folder, such as
+// "(shop)/admin.spa", or a page, such as "login.spa.svelte". The route is
+// that of its own address, /admin or /login, which is known: an SPA is one
+// document. It returns false for an SPA in a folder that starts with "_".
+func ParseSpa(path string) (Route, bool, error) {
+	name, isPage := strings.CutSuffix(path, project.SpaSuffix+Extension)
+	if !isPage {
+		name = strings.TrimSuffix(path, project.SpaSuffix)
+	}
+	last := name[strings.LastIndexByte(name, '/')+1:]
+	switch {
+	case last == "":
+		return Route{}, false, fmt.Errorf("an SPA has a name before %s, which its address is made of", project.SpaSuffix)
+	case strings.HasPrefix(last, "+"):
+		return Route{}, false, fmt.Errorf("a section that lives in the browser is a folder named with %s, and its layout is a plain %s in it: admin%s/%s", project.SpaSuffix, Layout, project.SpaSuffix, Layout)
+	case strings.HasPrefix(last, "(") && strings.HasSuffix(last, ")"):
+		return Route{}, false, fmt.Errorf("%s is a group, which has no address, and an SPA has one: name a folder inside it, %s/admin%s/", last, last, project.SpaSuffix)
+	}
+	if !isPage {
+		name += "/index"
+	}
+	r, ok, err := Parse(name + Extension)
+	if err != nil || !ok {
+		return Route{}, false, err
+	}
+	for _, s := range r.Segments {
+		if s.Kind != Static {
+			return Route{}, false, fmt.Errorf("an SPA is one document with one address, and [%s] stands for many: put the parameter inside the folder of an SPA, as in orders%s/[%s]%s", s.Name, project.SpaSuffix, s.Name, Extension)
+		}
+	}
+	if r.Pattern() == "/404" {
+		return Route{}, false, fmt.Errorf("the page for addresses that have none is shown at any address, and an SPA has its own: name it 404%s, and an SPA shows what it has no screen for with a 404%s in its folder", Extension, Extension)
+	}
+	return r, true, nil
+}
+
+// ParseScreen reads the path of a file in the folder of an SPA, such as
+// "products/[id].svelte" in "admin.spa": the route of a screen, whose address
+// starts with that of the SPA. Its name is read as that of a page. It
+// returns false for a file that is no screen: a layout, an island, or one
+// whose name or folder starts with "_".
+func ParseScreen(spa, file string) (Route, bool, error) {
+	parts := strings.Split(file, "/")
+	last := parts[len(parts)-1]
+	for _, part := range parts {
+		if strings.HasSuffix(part, project.SpaSuffix) || strings.HasSuffix(part, project.SpaSuffix+Extension) {
+			return Route{}, false, fmt.Errorf("%s is an SPA inside the SPA %s, all of which lives in the browser already: take %s out of the name", part, spa, project.SpaSuffix)
+		}
+	}
+	if last == Layout {
+		return Route{}, false, nil
+	}
+	return Parse(strings.TrimSuffix(spa, project.SpaSuffix) + "/" + file)
+}
+
 // Pattern writes the route the way it stands in file names:
 // /products/[slug], /sitemap.xml.
 func (r Route) Pattern() string {

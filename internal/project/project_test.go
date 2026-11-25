@@ -3,6 +3,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,68 @@ func TestTemplates(t *testing.T) {
 	}
 	if !slices.Equal(files, want) {
 		t.Fatalf("got %q, want %q", files, want)
+	}
+}
+
+// An SPA is a folder of src/pages/ named x.spa with all it holds, or a page
+// named x.spa.svelte: code for the browser, and no templates of pages.
+func TestSpas(t *testing.T) {
+	for _, test := range []struct{ path, spa string }{
+		{"src/pages/admin.spa/index.svelte", "src/pages/admin.spa"},
+		{"src/pages/(shop)/admin.spa/products/[id].svelte", "src/pages/(shop)/admin.spa"},
+		{"src/pages/admin.spa/inner.spa/index.svelte", "src/pages/admin.spa"},
+		{"src/pages/admin.spa/api.ts", "src/pages/admin.spa"},
+		{"src/pages/login.spa.svelte", "src/pages/login.spa.svelte"},
+		{"src/pages/login.spa.svelte.ts", ""},
+		{"src/pages/admin.spa", ""}, // a file of this name
+		{"src/pages/spa.svelte", ""},
+		{"src/pages/spa/index.svelte", ""},
+		{"src/components/Card.spa.svelte", ""},
+	} {
+		if got := SpaOf(test.path); got != test.spa {
+			t.Errorf("%s: got %q, want %q", test.path, got, test.spa)
+		}
+	}
+
+	p := templateProject(t,
+		"src/pages/index.svelte",
+		"src/pages/admin.spa/+layout.svelte",
+		"src/pages/admin.spa/products/[id].svelte",
+		"src/pages/admin.spa/Chart.island.svelte",
+		"src/pages/admin.spa/api.ts",
+		"src/pages/login.spa.svelte",
+		"src/pages/feed.xml.ts",
+	)
+	spas, err := p.Spas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Spa{
+		{"src/pages/admin.spa", []string{"src/pages/admin.spa/+layout.svelte", "src/pages/admin.spa/products/[id].svelte"}, []string{"src/pages/admin.spa/api.ts"}},
+		{"src/pages/login.spa.svelte", []string{"src/pages/login.spa.svelte"}, nil},
+	}
+	if !reflect.DeepEqual(spas, want) {
+		t.Errorf("got %+v, want %+v", spas, want)
+	}
+	templates, err := p.Templates()
+	if err != nil || !slices.Equal(templates, []string{"src/pages/index.svelte"}) {
+		t.Errorf("templates: %q %v", templates, err)
+	}
+	modules, err := p.PageModules()
+	if err != nil || !slices.Equal(modules, []string{"src/pages/feed.xml.ts"}) {
+		t.Errorf("modules: %q %v", modules, err)
+	}
+}
+
+func TestSpaOutsideThePages(t *testing.T) {
+	for file, want := range map[string]string{
+		"src/components/Chart.spa.svelte": "src/components/Chart.spa.svelte: an SPA is a page or a folder of src/pages/, which has an address; a component that runs in the browser is an island: name it Chart.island.svelte",
+		"src/admin.spa/index.svelte":      "src/admin.spa/index.svelte: an SPA is a page or a folder of src/pages/, which has an address: move src/admin.spa/ there",
+	} {
+		_, err := templateProject(t, "src/pages/index.svelte", file).Templates()
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %s", file, err, want)
+		}
 	}
 }
 

@@ -69,3 +69,60 @@ func TestShell(t *testing.T) {
 		}
 	}
 }
+
+func TestFits(t *testing.T) {
+	special := &Route{Pattern: "/special", Segments: []Segment{{Text: "special"}}}
+	slug := &Route{Pattern: "/[slug]", Segments: []Segment{{Param: "slug"}}}
+	rest := &Route{Pattern: "/[...path]", Segments: []Segment{{Rest: "path"}}}
+	nested := &Route{Segments: []Segment{{Text: "docs"}, {Rest: "path"}, {Text: "edit"}}}
+	sitemap := &Route{Pattern: "/sitemap.xml", Segments: []Segment{{Text: "sitemap"}}, Extension: ".xml"}
+	files := &Route{Pattern: "/docs/[...path].md", Segments: []Segment{{Text: "docs"}, {Rest: "path"}}, Extension: ".md"}
+	for _, c := range []struct {
+		route *Route
+		path  string
+		fits  bool
+	}{
+		{special, "/special", true}, {special, "/other", false}, {special, "/special/more", false}, {special, "/", false},
+		{slug, "/special", true}, {slug, "/a/b", false}, {slug, "/", false},
+		{rest, "/", true}, {rest, "/a", true}, {rest, "/a/b/c", true},
+		{nested, "/docs/edit", true}, {nested, "/docs/a/b/edit", true}, {nested, "/docs", false}, {nested, "/blog/a/edit", false},
+		{sitemap, "/sitemap.xml", true}, {sitemap, "/sitemap", false}, {sitemap, "/sitemap.xml/a", false}, {sitemap, "/a.xml", false},
+		{files, "/docs.md", true}, {files, "/docs/a/b.md", true}, {files, "/docs/.md", false}, {files, "/docs/a", false},
+	} {
+		if got := c.route.Fits(c.path); got != c.fits {
+			t.Errorf("%s fits %s: %v", c.path, c.route.Pattern, got)
+		}
+	}
+}
+
+// The server answers the addresses of an SPA with its document, and knows
+// by the addresses of its screens which of them have one.
+func TestSpaAddresses(t *testing.T) {
+	site := &Site{Routes: []Route{
+		{Pattern: "/admin/guide", Segments: []Segment{{Text: "admin"}, {Text: "guide"}}},
+		{Pattern: "/admin", Segments: []Segment{{Text: "admin"}}, Spa: &Spa{Below: true, Screens: []Screen{
+			{Pattern: "/admin/products", Segments: []Segment{{Text: "admin"}, {Text: "products"}}},
+			{Pattern: "/admin/products/[id]", Segments: []Segment{{Text: "admin"}, {Text: "products"}, {Param: "id"}}},
+			{Pattern: "/admin/files/[...path]", Segments: []Segment{{Text: "admin"}, {Text: "files"}, {Rest: "path"}}},
+		}}},
+		{Pattern: "/login", Segments: []Segment{{Text: "login"}}, Spa: &Spa{Screens: []Screen{{Pattern: "/login", Segments: []Segment{{Text: "login"}}}}}},
+		{Pattern: "/", Spa: &Spa{Screens: []Screen{{Pattern: "/"}}}},
+	}}
+	for _, c := range []struct {
+		address, document string
+		screen, ok        bool
+	}{
+		{"/admin", "/admin", false, true}, {"/admin/products", "/admin", true, true}, {"/admin/products/5", "/admin", true, true},
+		{"/admin/files", "/admin", true, true}, {"/admin/files/a/b", "/admin", true, true}, {"/admin/bla", "/admin", false, true},
+		{"/admin/products/5/more", "/admin", false, true}, {"/administrator", "", false, false}, {"/adm", "", false, false},
+		{"/login", "/login", true, true}, {"/login/more", "", false, false}, {"/", "/", true, true}, {"/other", "", false, false},
+		// What is encoded in a part of an address belongs to that part.
+		{"/admin/products/a%2Fb", "/admin", true, true}, {"/admin/products/a%20b", "/admin", true, true}, {"/%61dmin/products", "/admin", true, true},
+		{"/admin//products", "", false, false}, {"/admin/products/", "", false, false}, {"/admin/%zz", "", false, false},
+	} {
+		document, screen, ok := site.Spa(c.address)
+		if document != c.document || screen != c.screen || ok != c.ok {
+			t.Errorf("%s: %q %v %v", c.address, document, screen, ok)
+		}
+	}
+}

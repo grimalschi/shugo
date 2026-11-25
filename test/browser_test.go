@@ -91,3 +91,30 @@ let on = $state(false)
 		t.Errorf("the page: %s", page)
 	}
 }
+
+// An island is rendered on the server first, and one that reaches for the
+// browser there is told where it may.
+func TestIslandReachesForTheBrowser(t *testing.T) {
+	s := newSite(t, `
+-- src/pages/index.svelte --
+<script>import Size from "../components/Size.island.svelte"</script>
+<Size />
+-- src/components/Size.island.svelte --
+<script>const width = window.innerWidth</script>
+<p>{width}</p>`)
+	_, err := s.tryBuild()
+	want := "the server renders src/components/Size.island.svelte before Svelte hydrates it in the browser, so it reaches for the browser in onMount or $effect"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("\n got: %v\nwant: %s", err, want)
+	}
+	s.write(`-- src/components/Size.island.svelte --
+<script>
+let width = $state(0)
+$effect(() => { width = window.innerWidth })
+</script>
+<p>{width}</p>`)
+	s.build()
+	if page := s.page("/"); !strings.Contains(page, "<p>0</p>") {
+		t.Errorf("the page: %s", page)
+	}
+}

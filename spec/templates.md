@@ -4,7 +4,7 @@ Pages, layouts, and reusable components are Svelte 5 components in `.svelte` fil
 
 Shugo can render a shared component once for the whole site. It provides data and page information through the `shugo` module, assembles pages in `src/document.html`, and runs additional template checks. It removes hydration comments from static output. See [How Shugo differs from Svelte](#how-shugo-differs-from-svelte) for details.
 
-A component can also be part of an island's dependency graph, where Svelte compiles it for the browser. An island's hydration entry point uses the suffix `.island.svelte`. See [Svelte islands](scripts.md#svelte-islands).
+A component can also be part of an island's dependency graph, where Svelte compiles it for the browser. An island's hydration entry point uses the suffix `.island.svelte`. See [Svelte islands](scripts.md#svelte-islands). The templates of an SPA, in a folder `x.spa/` or a file `x.spa.svelte`, are compiled for the browser alone. See [SPAs](spas.md).
 
 ## Decisions
 
@@ -212,7 +212,8 @@ Shugo shows Svelte's messages and help links at `https://svelte.dev/e/…`, and 
 | `import … from "shugo:search"` | Import `search` from `shugo`. |
 | Importing a `.shugo` template | Shugo tells you to use `.svelte`. |
 | `svelte/legacy` and other modules outside the [supported list](#file-structure) | Shugo lists the supported modules. |
-| `$app/…`, `$env/…`, `$service-worker`, or `$lib/…` | Shugo is not SvelteKit. It suggests `@/lib/…` for `$lib/…` and names a package made for SvelteKit. |
+| `$app/…`, `$env/…`, `$service-worker`, or `$lib/…` | Shugo is not SvelteKit. It suggests `@/lib/…` for `$lib/…`, `page` from `shugo` for `$app/state`, and `location` and `history` for `$app/navigation`, and names a package made for SvelteKit. |
+| `export const ssr` in `<script module>` | Shugo reports an error that names `x.spa.svelte` and `x.spa/`. See [SPAs](spas.md). |
 | Package missing from `node_modules` | Shugo reports the import location and an install command, such as `date-fns is not installed: bun add date-fns`. |
 | Package requires another Svelte version | Shugo reports both versions. |
 | Package contains a native `.node` binary or another non-JavaScript file | Shugo reports a build error and suggests a JavaScript-only package. |
@@ -243,7 +244,7 @@ warning: src/pages/index.svelte:7:9: onclick does nothing on a static page: the 
 ```
 
 - A static page shows its own template, its layouts, and every template they import through any chain of modules. An island ends that chain.
-- Shugo does not warn about a template that an island also renders, either directly or through other components and modules, because these features work there. It never checks `.island.svelte` files. A component shared by a page and an island, such as a product card, can keep its handlers. Shugo also does not warn about a template that no page shows, or about a Svelte component from an npm package, which the site cannot change.
+- Shugo does not warn about a template that an island or an SPA also renders, either directly or through other components and modules, because these features work there. It never checks `.island.svelte` files. A component shared by a page and an island, such as a product card, can keep its handlers. Shugo also does not warn about a template that no page shows, or about a Svelte component from an npm package, which the site cannot change.
 - The build continues, and the page output does not change.
 - `$derived`, `$props`, `$bindable`, `bind:` on a component, and `onDestroy` work on the server and produce no warning. If a file declares its own `state` or `effect` without a rune, or receives it from `$props()`, Svelte treats `$state(…)` or `$effect(…)` as a store subscription, and Shugo does not report it either. A function passed to a component as a prop, such as `onclick={…}` on `<Card>`, is checked where the component's element receives it.
 - The rules are listed in `browserOnly` in `internal/svelte/compile.mjs`. Each rule has a code, the AST node types it inspects, and a message. See [decision 60](decisions.md#60-warnings-of-what-works-only-in-a-browser).

@@ -11,6 +11,7 @@ The page addresses are specified by the location and file names in `src/pages/`.
 - The site can be published in the subfolder of the domain: `base` setting in `shugo.json` (21 solution November 2026 year). Not done yet.
 - The official name of the layout is `+layout`, as in SvelteKit: `+layout.svelte` (22 decision November 2026 year).
 - Rune modules, `*.svelte.ts` and `*.svelte.js`, in `src/pages/` are import code, not site files like `.d.ts` and files with `_` (the decision of the author of the project 22 November 2026 year).
+- A folder `admin.spa/` or a page `login.spa.svelte` among the pages is an SPA, which lives in the browser alone; `.spa` is not a part of the address (the decision of the author of the project 24 November 2026 year). See [SPAs](spas.md).
 - Files not in HTML — `sitemap.xml`, `robots.txt`, RSS — writes a module on TypeScript among the pages: `src/pages/sitemap.xml.ts` with the function `GET`, which returns the text of the file. What he read from the database is tracked like a page; in the export folder it is written with the file `sitemap.xml` (the decision of 22 November 2026 year).
 
 ## Implemented, pending approval
@@ -27,6 +28,9 @@ The page addresses are specified by the location and file names in `src/pages/`.
 | `src/pages/shop/Catalog.island.svelte` | the island that imports the page |
 | `src/pages/+layout.svelte` | layout, see [Layouts](layouts.md) |
 | `src/pages/404.svelte` | page for addresses that do not have a page |
+| `src/pages/login.spa.svelte` | `/login`: a page that lives in the browser alone |
+| `src/pages/admin.spa/index.svelte` | `/admin`: a screen of an SPA, see [SPAs](spas.md) |
+| `src/pages/admin.spa/products/[id].svelte` | `/admin/products/…`, any `id`: a screen too |
 
 Rules:
 
@@ -34,7 +38,8 @@ Rules:
 - Names with `+` are occupied by the framework. Now there is only `+layout.svelte`; another name with `+` is an assembly error.
 - Part of the path is either text or one parameter. `post-[id].svelte` is an assembly error.
 - `[...path]` can only stand last.
-- The page with the parameter is required to export `getStaticPaths` from `<script module>`, see [Dynamic pages](dynamic-pages.md).
+- A static page with a parameter exports `getStaticPaths` from `<script module>`. An SPA screen matches its filename pattern at runtime. [Dynamic pages](dynamic-pages.md) · [SPA files and addresses](spas.md#files-and-addresses)
+- A folder such as `admin.spa/` owns its base address and descendants. The build rejects routes that name the same base address, and routes or `getStaticPaths` entries below it. [SPA files and addresses](spas.md#files-and-addresses)
 - Two files with the same address type (`a.svelte` and `a/index.svelte`, `[id].svelte` and `[slug].svelte`) are build errors.
 - If the address is given two different routes, it gets the one that calls the address more accurately: the text is stronger than the parameter, the parameter is stronger than the remainder of the path. In the report, such addresses are considered separately.
 - The page has one address, without a slash at the end, as default in SvelteKit. On `/about/`, the server responds by redirecting to `/about`.

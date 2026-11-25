@@ -2,7 +2,7 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
-Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser, 61 — the same day, when `shugo status` began to tell how a site stands, 62 — 24 November 2026, when the document got its name.
+Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser, 61 — the same day, when `shugo status` began to tell how a site stands, 62 — 24 November 2026, when the document got its name, 63 — the same day, when a section of the site could live in the browser alone.
 
 ## 1. Data loading and expression are counted together, Go compares the result
 
@@ -669,3 +669,54 @@ The same day Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 were shown the file tree 
 The document stays out of the root layout. Of 24 answers to where `<html lang>` is set, 21 began with `src/app.html` and 3 with `+layout.svelte`. Svelte 5.59.1 renders the `<!doctype html>` of a component as `<!doctype html=""/>`, which puts a browser into quirks mode, so Shugo would have to write the doctype itself. A layout that reads the page for its `lang` would be kept for every page. And a layout that starts with the content of `<body>` moves between SvelteKit and Shugo as it is. What the file cannot do is change from page to page: there are no expressions in it, and the class of `<body>` is one for the whole site.
 
 The harness and the answers are in `research/document-name` in thread storage.
+
+## 63. SPAs: how made
+
+On 24 November 2026 the project author chose `.island.svelte` for hydrated components and `.spa` for browser-rendered pages and sections. A folder suffix marks the entire section in the existing `src/pages/` tree. [SPA specification](spas.md) · [SPA architecture](../docs/spas.md)
+
+- `.spa` is a suffix of the folder, `admin.spa/`, or of the page, `login.spa.svelte`, and not a part of the address. Inside, files are named as pages are.
+- The layouts above an SPA wrap its document; those inside run in the browser. A shop and an admin share no layout when the shop lies in a group.
+- The address of an SPA has no parameters, and all addresses below a folder belong to it. Pages there are build errors, and so is a dynamic page that gives such an address.
+- There is no `getStaticPaths` in an SPA, and `query`, `search` and `paginate` are errors that say where data comes from instead. `page` works, and follows the address. A screen is made anew when its parameters change, and stays when the query alone does.
+- The server knows the screens by the names of the files, and answers one document with 200 or 404. The table of screens is one for the server and the browser; a test compares how they read it.
+- A section renders its `404.svelte` where no screen fits. A detail screen can also import that component when its data is missing.
+- A click on an address of the SPA without a screen is left to the browser, which loads the document: a file of `public/` or a redirect may be there. What is shown is the same `404.svelte`.
+- The document has `noindex`.
+- `shugo export` writes the document for every screen whose address is known, and a script into `404.html` for the others.
+- The document has a style sheet of its own in place of that of the pages. Until this was so, the fonts and widths of the shop reached the admin of the example.
+- `eval.mjs` takes in the pages, layouts, modules and documents, and what they import. Until then it took in every component of `src/`, shown or not, and one that reads `window` at its top, itself or in a package, stopped the build. What SPAs alone show does not run on the server.
+- Each warning is told once. A file that a page and an island share was warned of twice.
+- `ssr` exported from `<script module>`, `$app/navigation`, `$app/state` and `+layout.spa.svelte` are errors that say what to write. An island that reaches for the browser as the server renders it is told of `onMount` and `$effect`.
+- The sources of a compiled project have revision 9, and the skeleton format 10: a project compiled before is compiled again at the first update.
+
+**Why not.** Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 were shown the file tree of a shop with an admin, without documentation, and asked about the file of one product in the admin. Every row is 6 or 12 answers.
+
+| In the tree | In the browser alone | Any id opens | The layout of the shop is around it |
+| --- | ---: | ---: | --- |
+| `pages/admin.spa/` | 12 of 12 | 12 of 12 | no 3, not known 8, yes 1 |
+| `pages/admin.spa/`, the shop in a group | 12 of 12 | 12 of 12 | no 12 |
+| `src/spa/admin/`, beside `pages/` | 12 of 12 | 12 of 12 | no 12 |
+| `pages/admin.mount/` | 12 of 12 | 12 of 12 | not known 9, yes 3 |
+| `pages/(spa)/admin/` | 6 of 6 | 6 of 6 | not known 2, yes 4 |
+| `pages/admin/+spa.svelte` | 6 of 6 | 6 of 6 | not known 5, yes 1 |
+| `pages/admin/+layout.spa.svelte` | 6 of 6 | 6 of 6 | not known 3, yes 3 |
+| `ssr = false` in `pages/admin/+layout.svelte` | 6 of 6 | 5 of 6 | yes 6 |
+| `pages/admin/+layout.mount.svelte` | 4 of 6 | 5 of 6 | not known 1, yes 5 |
+| `src/apps/admin/` | 4 of 6 | 5 of 6 | no 6 |
+| `admin.spa.svelte` and `admin/` | 3 of 6 | 5 of 6 | not known 4, yes 2 |
+| `admin/index.spa.svelte` | 2 of 6 | 4 of 6 | not known 4, yes 2 |
+| `src/admin/` | 2 of 6 | 2 of 6 | no 6 |
+
+- A mark on the folder is read right; a mark on one of its files is read less well, and is hidden when the folder is closed. A tree beside `pages/` is read as well, and the author did not want two.
+- `login.spa.svelte` was read as a page that lives in the browser by 6 of 6, and `Search.island.svelte` on a page as rendered by the server and hydrated by 6 of 6.
+- Told of `x.spa/` in two sentences and asked for an admin without the header of the shop and a login with it, 6 of 6 laid out the files right: `admin.spa/`, the shop and `login.spa.svelte` in a group. Asked what a click on a link inside `admin.spa/` does, 6 of 6 answered that the screen changes without a page load.
+- Left to guess a name, with `.hydrate.svelte` and `.mount.svelte` in the tree, 6 of 15 put `.mount` on the folder, 6 on its files, and 3 wrote `ssr = false` in `+layout.ts`. The error about `ssr` covers the last habit.
+- Told that `404.svelte` of the folder is the screen for addresses without one, and nothing of data that is not there, 6 of 6 imported it, `../404.svelte`, and showed it. So there is no `notFound()`.
+- With the [authoring guide](authoring.md) in hand, on 25 November 2026, each of the models wrote twice an admin without the header of the shop, with a menu, a list with pages and a search in the address, a screen of a product, the same screen for a product and an address that are not there, and a login. All 6 built without an error or a warning, and passed one check in Chromium.
+- The sample is small, and the models are of one family.
+
+The layer does not move between addresses itself. The Navigation API tells of every way an address can change, link, form, Back, `location`, `history`, so there is nothing to import and no component for a link. A router of a package would bring a second way to name screens, and its own links.
+
+Other frameworks, checked by running them on 24 November 2026: SvelteKit 3.4.0, Nuxt 4.7.0 and Vike 0.4.270 answer a nested address of a section without server rendering with an empty page and the status 200, as here. For an address without a page SvelteKit answers 404, and Nuxt 200. All of them mark the section in a setting, `ssr: false`. Of names, `.island.tsx` is used by Capri and HonoX for a component that hydrates, and Nuxt calls `.island.vue` a component that runs on the server alone. No tool that names a file or a folder `.spa` was found.
+
+The harnesses and the answers are in `admin-blind-test` and `spa-docs-test` in thread storage, and the checks in browsers in `spa-check`.

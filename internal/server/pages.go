@@ -119,6 +119,9 @@ type Page struct {
 	// a page of templates.
 	Type  string
 	Found bool
+	// Route is the route of a page that was found, by its place among the
+	// routes.
+	Route int
 	// Site is the skeleton the page was built by.
 	Site *skeleton.Site
 }
@@ -150,7 +153,7 @@ func (p *Pages) render(dst []byte, path string, replace replaceIsland) (Page, er
 		if err != nil {
 			return fmt.Errorf("page %s: %w", path, err)
 		}
-		page.Body, page.Type, page.Found = body, mediaType(site, route), true
+		page.Body, page.Type, page.Found, page.Route = body, mediaType(site, route), true, route
 		return nil
 	})
 	return page, err
