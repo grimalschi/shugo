@@ -34,6 +34,7 @@ The directory is the site project. It defaults to the current directory.
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
+| `-sandbox` | With `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
 
 A command reports options it cannot use as errors. See [decision 27](decisions.md#27-commands).

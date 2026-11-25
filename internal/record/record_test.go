@@ -1,7 +1,9 @@
 package record
 
 import (
+	"errors"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -92,4 +94,48 @@ func TestCheck(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
+}
+
+// The parts of a record are counted before there is room made for them.
+func TestDecodeWithin(t *testing.T) {
+	data := sample().Encode()
+	_, parts, err := DecodeWithin(data, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, n, err := DecodeWithin(data, parts); err != nil || n != parts || !reflect.DeepEqual(r, mustDecode(t, data)) {
+		t.Errorf("as many parts as there are: %d, %v", n, err)
+	}
+	if _, _, err := DecodeWithin(data, parts-1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("one part fewer: %v", err)
+	}
+
+	// Three million empty blocks, of six bytes each.
+	const count = 3_000_000
+	empty := []byte{0, count&0x7f | 0x80, count>>7&0x7f | 0x80, count>>14&0x7f | 0x80, count >> 21}
+	for range count {
+		empty = append(empty, 'b', 0, 0, 0, 0, 0)
+	}
+	if _, parts, err := DecodeWithin(empty, count); err != nil || parts != count {
+		t.Fatalf("%d parts, %v", parts, err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, _, err = DecodeWithin(empty, 100_000)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("three million blocks: %v", err)
+	}
+	if took := after.TotalAlloc - before.TotalAlloc; took > 1<<20 {
+		t.Errorf("a record that is not taken took %d KB", took>>10)
+	}
+}
+
+func mustDecode(t *testing.T, data []byte) *Record {
+	t.Helper()
+	r, err := Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

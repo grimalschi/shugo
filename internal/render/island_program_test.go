@@ -34,12 +34,12 @@ func TestIslandProgram(t *testing.T) {
 		},
 	}}
 	props := json.RawMessage(`{"items":[{"url":"/?a=1&b=2","selected":true,"title":"a < b","class":"card"},{"url":"javascript:bad()","selected":false,"class":null}]}`)
-	body, err := IslandBody(site, "catalog", props)
+	body, err := IslandBody(nil, site, "catalog", props)
 	want := `<!--[--><ul><li><a href="/?a=1&amp;b=2" aria-current="true" class="card"><!--[0-->a &lt; b<!--]--></a></li><li><a href="javascript:bad()" aria-current="false"><!--[-1-->Not selected<!--]--></a></li></ul><!--]-->`
 	if err != nil || body != want {
 		t.Fatalf("got %q, %v\nwant %q", body, err, want)
 	}
-	if _, err := IslandBody(site, "catalog", json.RawMessage(`{"items":[{"url":"/","class":""}]}`)); err == nil || !strings.Contains(err.Error(), "missing island input") {
+	if _, err := IslandBody(nil, site, "catalog", json.RawMessage(`{"items":[{"url":"/","class":""}]}`)); err == nil || !strings.Contains(err.Error(), "missing island input") {
 		t.Fatalf("the program must report a missing input: %v", err)
 	}
 }

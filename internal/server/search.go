@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/grimalschi/shugo/internal/search"
@@ -17,6 +18,14 @@ type Search struct {
 
 func NewSearch(dir string) *Search {
 	return &Search{newSnapshots(dir, 16, search.Open)}
+}
+
+// NewShownSearch reads the indices of a site that is shown, which lie in dir in
+// its folder.
+func NewShownSearch(folder, dir string) *Search {
+	return &Search{newSnapshots("", 16, func(name string) (*search.Index, error) {
+		return search.OpenShown(folder, path.Join(dir, name))
+	})}
 }
 
 func (s *Search) query(ctx context.Context, binding store.SearchBinding, params url.Values) (search.Result, error) {

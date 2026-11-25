@@ -339,3 +339,46 @@ func TestBuildCancellationLeavesGeneration(t *testing.T) {
 		t.Fatalf("cancelled build changed the published generation: %+v", got)
 	}
 }
+
+// A filter offers only so many values: they stay in memory and are sent with
+// every page of results.
+func TestFilterOfTooManyValues(t *testing.T) {
+	d := definition(t, declaration)
+	for rows, refused := range map[int]bool{maxOptions - 5: false, maxOptions + 5: true} {
+		source, path, index := builds(t, d)
+		index.Close()
+		db, err := openFile(source, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
+			INSERT INTO inventory SELECT 'k' || x, 's', 'Cup', 'd', 'kind ' || x, 1, 1, 1, 'one', 1, '' FROM n`, rows)
+		db.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Build(t.Context(), source, path+".more", d); err != nil {
+			t.Fatal(err)
+		}
+		larger, err := Open(path + ".more")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer larger.Close()
+		_, err = larger.Search(t.Context(), d, url.Values{"q": {"cup"}})
+		if (err != nil) != refused {
+			t.Errorf("a filter of %d values: %v", rows, err)
+		}
+	}
+}
+
+// A search ends with its request.
+func TestSearchEndsWithItsRequest(t *testing.T) {
+	d := definition(t, declaration)
+	_, _, index := builds(t, d)
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := index.Search(ctx, d, url.Values{"q": {"cup"}}); err == nil {
+		t.Error("a search went on after its visitor had left")
+	}
+}

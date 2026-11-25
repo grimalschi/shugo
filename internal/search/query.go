@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type RangeValue struct {
@@ -101,7 +104,15 @@ func (i *Index) Search(ctx context.Context, definition Definition, params url.Va
 	if d.ID != definition.ID || d.IndexID != definition.IndexID || d.IndexID != i.meta.ID {
 		return Result{}, fmt.Errorf("definition %q does not match this search index", definition.ID)
 	}
-	tx, err := i.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	conn, err := i.db.Conn(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer conn.Close()
+	if _, err := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, maxBytes); err != nil {
+		return Result{}, err
+	}
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Result{}, err
 	}
@@ -218,6 +229,14 @@ func (i *Index) multiDomains(ctx context.Context, tx *sql.Tx, d Definition, scop
 	return domains, nil
 }
 
+// What a search may take. The options of a filter are kept in memory and sent
+// with every page of results, and more of them than that is no choice.
+const (
+	maxBytes       = 16 << 20 // of one value, and of the hits of a page
+	maxOptions     = 10_000
+	maxOptionBytes = 1 << 20
+)
+
 func multiDomain(ctx context.Context, tx *sql.Tx, column string, scope []predicate) ([]string, error) {
 	condition := predicate{sql: column + " IS NOT NULL"}
 	from, args := sqlFrom(" FROM records AS r", scope, []predicate{condition})
@@ -227,12 +246,16 @@ func multiDomain(ctx context.Context, tx *sql.Tx, column string, scope []predica
 	}
 	defer rows.Close()
 	var domain []string
+	size := 0
 	for rows.Next() {
 		var value string
 		if err := rows.Scan(&value); err != nil {
 			return nil, err
 		}
 		domain = append(domain, value)
+		if size += len(value); len(domain) > maxOptions || size > maxOptionBytes {
+			return nil, fmt.Errorf("more than %d values or %d KB of them to choose from", maxOptions, maxOptionBytes>>10)
+		}
 	}
 	return domain, rows.Err()
 }
@@ -429,6 +452,7 @@ func (i *Index) hits(ctx context.Context, tx *sql.Tx, q queryPlan, d Definition,
 	}
 	defer rows.Close()
 	values, pointers := rowSlots(len(fields))
+	size := 0
 	for rows.Next() {
 		if err := rows.Scan(pointers...); err != nil {
 			return err
@@ -436,6 +460,15 @@ func (i *Index) hits(ctx context.Context, tx *sql.Tx, q queryPlan, d Definition,
 		hit := make(map[string]any, len(fields))
 		for at, field := range fields {
 			hit[field] = values[at]
+			switch value := values[at].(type) {
+			case string:
+				size += len(value)
+			case []byte:
+				size += len(value)
+			}
+		}
+		if size > maxBytes {
+			return fmt.Errorf("the results of a page take more than %d MB", maxBytes>>20)
 		}
 		result.Hits = append(result.Hits, hit)
 	}

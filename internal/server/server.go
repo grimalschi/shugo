@@ -1,27 +1,29 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/grimalschi/shugo/internal/compile"
+	"github.com/grimalschi/shugo/internal/onlyread"
+	"github.com/grimalschi/shugo/internal/project"
+	"github.com/grimalschi/shugo/internal/store"
 )
 
 // Server answers requests for the pages and the files of one site. A page
 // is built anew for every request from what the store has at that moment.
 type Server struct {
 	Pages *Pages
-	// Public is the folder of files that are published as they are, and
-	// Assets the folder of files the compiler made, published under
+	// Root is the folder of the project: its files of the public folder are
+	// published as they are, and those the compiler made, under
 	// compile.AssetsURL.
-	Public, Assets string
+	Root string
 	// Live, when set, tells open pages to reload after every update.
 	Live *Live
 	// Search answers the searches of the site from their published indices.
@@ -46,7 +48,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(address, compile.AssetsURL):
 		// The name of such a file changes with its content.
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		s.file(w, r, s.Assets, strings.TrimPrefix(address, compile.AssetsURL))
+		if !s.file(w, r, path.Join(project.Output, compile.Assets), strings.TrimPrefix(address, compile.AssetsURL)) {
+			w.Header().Del("Cache-Control")
+			http.NotFound(w, r)
+		}
 		return
 	case s.Live != nil && address == livePath:
 		s.Live.serve(w, r)
@@ -63,18 +68,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		return
 	}
-	if s.Search != nil && s.searchIndex(w, r) {
+	// A request has only so much time, and none once its visitor has left.
+	ctx, done := context.WithTimeout(r.Context(), maxTime)
+	defer done()
+	if s.Search != nil && s.searchIndex(w, r.WithContext(ctx)) {
 		return
 	}
 
 	buffer := buffers.Get().(*[]byte)
 	defer buffers.Put(buffer)
-	var replace replaceIsland
+	var forRequest func() replaceIsland
 	filtered := false
 	if s.Search != nil && r.URL.RawQuery != "" {
-		replace = s.forRequest(r.Context(), r.URL, &filtered)
+		forRequest = func() replaceIsland { return s.forRequest(ctx, r.URL, &filtered) }
 	}
-	page, err := s.Pages.render((*buffer)[:0], address, replace)
+	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest)
 	if errors.Is(err, errSearchTooLong) {
 		http.Error(w, errSearchTooLong.Error(), http.StatusRequestURITooLong)
 		return
@@ -98,11 +106,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.file(w, r, s.Public, address) {
+	if s.file(w, r, project.Public, address) {
 		return
 	}
 	// No page and no file: the page for that, or a plain answer.
-	page, err = s.Pages.Render((*buffer)[:0], notFound)
+	page, err = s.Pages.render(ctx, (*buffer)[:0], notFound, nil)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -134,26 +142,31 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, status int, page
 }
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
-	if s.Failed != nil {
+	// Nobody reads the answer to a visitor who has left.
+	if s.Failed != nil && !errors.Is(err, context.Canceled) {
 		s.Failed(err)
+	}
+	if errors.Is(err, store.ErrBusy) {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "503 the site is being updated", http.StatusServiceUnavailable)
+		return
 	}
 	http.Error(w, "500 the page could not be built", http.StatusInternalServerError)
 }
 
-// file answers with a file of a folder if there is one at the address.
+// file answers with a file of a folder of the project if there is one at the
+// address: a regular file that lies in the project. A link that leads out of it
+// is none.
 func (s *Server) file(w http.ResponseWriter, r *http.Request, folder, address string) bool {
-	if folder == "" {
+	if s.Root == "" {
 		return false
 	}
 	// Clean keeps the path inside the folder whatever the address holds.
-	name := filepath.Join(folder, filepath.FromSlash(path.Clean("/"+address)))
-	info, err := os.Stat(name)
-	if err != nil || info.IsDir() {
-		if folder == s.Assets {
-			http.NotFound(w, r)
-		}
+	file, err := onlyread.Open(s.Root, path.Join(folder, path.Clean("/"+address)))
+	if err != nil {
 		return false
 	}
-	serveFile(w, r, name, info)
+	defer file.Close()
+	serveFile(w, r, file)
 	return true
 }

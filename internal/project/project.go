@@ -127,6 +127,16 @@ func Open(dir string) (*Project, error) {
 	return p, nil
 }
 
+// Shown is Open for showing the site of the project, which takes neither its
+// settings nor its code.
+func Shown(dir string) (*Project, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Project{Root: root}, nil
+}
+
 // Path returns the absolute path of a file of the project.
 func (p *Project) Path(parts ...string) string {
 	return filepath.Join(append([]string{p.Root}, parts...)...)
