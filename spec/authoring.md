@@ -1,6 +1,6 @@
 # Writing a Shugo site
 
-Shugo builds static sites with interactive islands. A page, a layout and a component are each a `.svelte` file, and a `.svelte` file is a **Svelte 5 component**: `<script>`, markup, `<style>`. Svelte 5.59.1, which comes inside Shugo, compiles it and renders every page on the server, when the page is computed, so what you know of Svelte holds: `$props()`, `{#if}`, `{#each}`, snippets, `{@render}`, `{@html}`, context, scoped styles; whitespace, errors and warnings are Svelte's own. Shugo takes out the comments Svelte writes for hydration: a static page has no use for them. What is Shugo's own: data comes from the site's SQLite database through `query`, imported from the module `shugo`, and a page with a parameter in its name lists its pages with `getStaticPaths`. A component named `*.island.svelte` also runs in the browser: see [Islands](#islands). The section [Coming from Svelte and SvelteKit](#coming-from-svelte-and-sveltekit) lists what differs.
+Shugo builds static sites with interactive islands. A page, a layout and a component are each a `.svelte` file, and a `.svelte` file is a **Svelte 5 component**: `<script>`, markup, `<style>`. Svelte 5.59.1, which comes inside Shugo, compiles it and renders static pages during the build, so what you know of Svelte holds: `$props()`, `{#if}`, `{#each}`, snippets, `{@render}`, `{@html}`, context, scoped styles; whitespace, errors and warnings are Svelte's own. Shugo takes out the comments Svelte writes for hydration: a static page has no use for them. What is Shugo's own: data comes from the site's SQLite database through `query`, imported from the module `shugo`, and a page with a parameter in its name lists its pages with `getStaticPaths`. A component named `*.island.svelte` also runs in the browser: see [Islands](#islands). A folder `x.spa/` or a page `x.spa.svelte` lives in the browser alone: see [SPAs](#spas). The section [Coming from Svelte and SvelteKit](#coming-from-svelte-and-sveltekit) lists what differs.
 
 ## Project layout
 
@@ -11,7 +11,8 @@ tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
   document.html  the document every page stands in: <html>, <head>, <body>
   pages/         pages and layouts; the path of a file is its address;
-                 sitemap.xml.ts and the like give files that are not HTML
+                 sitemap.xml.ts and the like give files that are not HTML;
+                 admin.spa/ is a section that lives in the browser alone
   components/    components
   lib/           shared TypeScript: helpers
   styles/        style sheets
@@ -62,7 +63,7 @@ Run them through the package manager: `bunx shugo build`. Run `shugo build` afte
 
 `shugo serve` keeps nothing of the site in memory: every request reads its page from the store, so a page shows an update as soon as the update ends.
 
-`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, a file such as `/sitemap.xml` under its own name, and copies `public/` and the style sheet. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
+`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, a file such as `/sitemap.xml` under its own name, the document of an SPA for each screen with a fixed path, and copies `public/` and the style sheets. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
 
 ## A page
 
@@ -97,7 +98,7 @@ Run them through the package manager: `bunx shugo build`. Run `shugo build` afte
 - TypeScript: write `<script lang="ts">`. Svelte removes the types and does not check them: a type error does not stop the build, and `post.titel` shows nothing. `shugo check` finds such mistakes, and wrong props of components: run it before you are done. TypeScript that turns into code, such as `enum`, is an error: use an object `as const`. Import a type with `type`: `import type { Product } from "@/lib/shop"`, or `import { price, type Product } from "@/lib/shop"`. Svelte does not know that `Product` is a type and keeps a plain import of it, and the build stops with `No matching export`.
 - Only runes: `export let`, `$:`, `<svelte:options runes={false} />` and the slots of Svelte 4 (`<slot>`, `slot="…"` right inside a component's tag, `let:`, `<svelte:fragment>`) are errors; take props with `$props()` and markup with snippets.
 - Modules with runes, `counter.svelte.ts` or `state.svelte.js`, are compiled by Svelte too: import them like any module. In an island they run in the browser. In `src/pages/` they are code to import, not files of the site.
-- A page is rendered on the server: `$state(x)` is just `x`, `$derived(…)` is computed once, `$effect` never runs. The page is static. The build warns of what works only in a browser in every file a page shows: `$state`, `$effect`, `onMount`, event handlers, `bind:` on an element, `use:`, `transition:`, `animate:`, `{@attach}`, `svelte/reactivity/window`. What has to change in the browser goes into an island.
+- A page is rendered on the server: `$state(x)` is just `x`, `$derived(…)` is computed once, `$effect` never runs. The page is static. The build warns of what works only in a browser in every file a page shows: `$state`, `$effect`, `onMount`, event handlers, `bind:` on an element, `use:`, `transition:`, `animate:`, `{@attach}`, `svelte/reactivity/window`. What has to change in the browser goes into an island, or the page is an SPA.
 - A page may import these modules of Svelte: `svelte`, `svelte/store`, `svelte/reactivity`, `svelte/reactivity/window`, `svelte/easing`, `svelte/transition`, `svelte/animate`, `svelte/motion`, `svelte/events`, `svelte/attachments`, `svelte/server`. Any other, such as `svelte/legacy`, is an error.
 
 ## Text and attributes
@@ -267,6 +268,8 @@ import { query, paginate, page, search } from "shugo"
 | `src/pages/(shop)/cart.svelte` | `/cart` — a folder in parentheses is not a part of the address |
 | `src/pages/_parts/x.svelte` | not a page |
 | `src/pages/404.svelte` | shown for addresses that have no page |
+| `src/pages/login.spa.svelte` | `/login`: a page that lives in the browser alone, see [SPAs](#spas) |
+| `src/pages/admin.spa/products/[id].svelte` | `/admin/products/…`, any id: a screen of the SPA `/admin` |
 | `src/pages/sitemap.xml.ts` | `/sitemap.xml`: a file that is not HTML, see [Files that are not HTML](#files-that-are-not-html) |
 
 Names that start with `+` are kept for the framework; only `+layout.svelte` exists. Addresses have no slash at the end: the server sends `/about/` on to `/about`.
@@ -475,22 +478,72 @@ A component named `*.island.svelte` is an island: the page shows its HTML, and i
 - `request:initial={products}` binds the prop `initial` to the search of the address: `/catalog?category=cups&sort=cheap` comes from the server with those results already, built by Go from a program the build made of the island, without JavaScript. In the browser the island asks `initial.endpoint` with the same parameters and keeps the address in step through the History API. A plain prop, `initial={products}`, gets what the page computed.
 - What a page reads through `search` is tracked: an update computes it again when the first page of results changes.
 
+## SPAs
+
+Name a standalone browser-rendered page `src/pages/login.spa.svelte`. For a section, use a folder such as `src/pages/admin.spa/`, with one Svelte file per screen. A component on a pre-rendered page can use `.island.svelte` for hydration. [SPA routing and deployment](spas.md) · [Islands](#islands)
+
+```text
+src/pages/
+  (shop)/
+    +layout.svelte        shop header
+    index.svelte          /
+  login.spa.svelte        /login
+  admin.spa/
+    +layout.svelte        persistent admin menu
+    index.svelte          /admin
+    products/
+      index.svelte        /admin/products
+      [id].svelte         /admin/products/5
+    404.svelte            admin fallback
+    api.ts                browser helper imported by the screens
+```
+
+Import `page` from `shugo` in a screen. Read `page.params.id` when the component starts. An address with a different ID creates a new detail screen. Use `$derived(page.url.searchParams.get("page"))` for query values that change while a list stays mounted. [Pagination example](spas.md#paginate-a-list-with-the-url)
+
+Fetch from an HTTP endpoint and render the promise with `{#await}`. For example, in `admin.spa/products/[id].svelte`:
+
+```svelte
+<script lang="ts">
+  import { page } from "shugo"
+  import { product } from "../api"
+  import NotFound from "../404.svelte"
+
+  const found = product(page.params.id)
+</script>
+
+{#await found}
+  <p>Loading product…</p>
+{:then item}
+  {#if item}<h1>{item.title}</h1>{:else}<NotFound />{/if}
+{:catch error}
+  <p>{error.message}</p>
+{/await}
+```
+
+Here `product` resolves to the product or `undefined` and rejects if the request fails. The same `404.svelte` appears when Shugo finds no matching screen in the section. [Browser API helper](../examples/spa/src/pages/admin.spa/api.ts)
+
+Link with ordinary anchors and use `location.assign` for navigation from code. Keep the list's page, search, and filters in the URL. Use `history.replaceState` for live filter input when you want to keep focus.
+
+Put the layouts that should run in the browser inside the SPA folder. A layout above the folder wraps its HTML document during the build. The shop group gives the shop its own layout and styles. [Runnable shop, island, login, and admin](../examples/spa/README.md)
+
 ## Coming from Svelte and SvelteKit
 
 | Svelte, SvelteKit | Shugo |
 | --- | --- |
-| `.svelte` | `.svelte` for static templates, `*.island.svelte` for a hydration entry |
+| `.svelte` | `.svelte` for static templates, `*.island.svelte` for a hydration entry, `x.spa.svelte` and `x.spa/` for what lives in the browser alone |
+| `export const ssr = false` in `+layout.ts` | a folder `x.spa/`, see [SPAs](#spas); `ssr` exported from `<script module>` is an error that says so |
+| `goto`, `replaceState` from `$app/navigation` | `location.assign`, `history.replaceState` |
 | `+page.svelte` in a folder per address | a file per address in `src/pages/` |
 | `+layout.svelte`, `+layout.ts` with `load` | `+layout.svelte`; data comes from `query` in whoever shows it |
-| `+page.ts` with `load`, `entries` | `<script>` asks `query`; `getStaticPaths` in `<script module>` lists the pages |
+| `+page.ts` with `load`, `entries` | `<script>` asks `query`; `getStaticPaths` in `<script module>` lists the pages; in an SPA `<script>` asks an API |
 | `page` from `$app/state` | `page` from `shugo`: `page.params`, `page.url`, `page.route.id`, `page.status` |
 | `$lib/…` | `@/lib/…` |
 | `src/app.html` with `%sveltekit.head%`, `%sveltekit.body%` | `src/document.html` with `%shugo.head%`, `%shugo.body%` |
-| `+error.svelte` | `src/pages/404.svelte` |
+| `+error.svelte` | `src/pages/404.svelte`, and `404.svelte` in the folder of an SPA |
 | `+server.ts` with `GET` and `prerender` | `src/pages/sitemap.xml.ts` with `GET` that returns a string |
 | hydration comments `<!--[-->`, `<!--]-->` in the HTML | none, but in islands; what `{@html}` gives stays as it is |
-| a context set in `+layout.svelte` reaches the page | it does not: the layout is rendered apart |
-| warnings about what changes in the browser, such as `state_referenced_locally` | not shown for pages, which do not change in the browser; islands get them |
+| a context set in `+layout.svelte` reaches the page | it does not: the layout is rendered apart; in an SPA it does |
+| warnings such as `state_referenced_locally` | shown for browser builds of islands and SPAs |
 | `onclick`, `$state`, `$effect`, `onMount` compile for a server without a word | a warning in every file a page shows: they do nothing there; none in islands |
 | `svelte/legacy` | an error; the modules a page may import are listed in [A page](#a-page) |
-| hydration, `$state` that changes, events | only in `*.island.svelte`; the rest of the page is static |
+| hydration, `$state` that changes, events | in `*.island.svelte` and in SPAs; the rest of a page is static |

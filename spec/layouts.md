@@ -32,6 +32,8 @@ src/pages/
 
 Nested layouts render inside their parents, as in SvelteKit. Three layouts wrap `/docs/start`.
 
+A layout inside the folder of an SPA runs in the browser, around the screens of its folder. The layouts above the SPA wrap its document as they wrap any page. See [SPAs](spas.md#layouts-and-styles).
+
 ### The document
 
 ```html

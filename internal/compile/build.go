@@ -9,12 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,15 +68,22 @@ func Build(p *project.Project) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	spas, err := p.Spas()
+	if err != nil {
+		return nil, err
+	}
 	found, err := svelte.Find(p.Root)
 	if err != nil {
 		return nil, err
 	}
-	b := &builder{project: p, paths: paths, modules: modules, ids: map[string]int{}, sveltePackage: found}
+	b := &builder{project: p, paths: paths, modules: modules, found: spas, ids: map[string]int{}, sveltePackage: found}
 	for id, path := range paths {
 		b.ids[path] = id
 	}
 	defer b.closeCompilers()
+	if err := b.readSpas(spas); err != nil {
+		return nil, err
+	}
 	if err := b.compile(); err != nil {
 		return nil, err
 	}
@@ -83,14 +91,31 @@ func Build(p *project.Project) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := b.findShown(routes); err != nil {
+		return nil, err
+	}
+	output := p.Path(project.Output)
+	assets := filepath.Join(output, Assets)
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		return nil, err
+	}
 	islands, err := b.buildIslands()
 	if err != nil {
 		return nil, err
 	}
-	bundled, err := b.bundle(routes, islands)
+	inBrowser, err := b.buildSpas()
 	if err != nil {
 		return nil, err
 	}
+	bundled, err := b.bundle(routes, islands, inBrowser)
+	if err != nil {
+		return nil, err
+	}
+	unseen, err := b.checkUnseen(bundled, islands, inBrowser)
+	if err != nil {
+		return nil, err
+	}
+	bundled.files = append(bundled.files, unseen...)
 	shell, err := b.readDocument()
 	if err != nil {
 		return nil, err
@@ -103,33 +128,38 @@ func Build(p *project.Project) (*Result, error) {
 		site.Origin = "http://localhost"
 	}
 	// What works only in a browser does nothing in a file a page shows. A
-	// file an island shows too, by any chain of imports, is left alone: it
-	// works there. The bundles of the islands list the files of their graphs.
-	inIslands := map[string]bool{}
+	// file an island or an SPA shows too, by any chain of imports, is left
+	// alone: it works there. The bundles of both list the files of their
+	// graphs.
+	works := map[string]bool{}
 	if islands != nil {
 		for _, file := range islands.files {
-			inIslands[file] = true
+			works[file] = true
+		}
+	}
+	if inBrowser != nil {
+		for _, file := range inBrowser.files {
+			works[file] = true
 		}
 	}
 	var warnings Errors
 	for i, path := range paths {
 		site.Files = append(site.Files, skeleton.File{Path: path, Shared: bundled.shared[path], Contextual: bundled.contextual[path]})
-		static := bundled.shown[path] && !inIslands[path]
+		static := bundled.shown[path] && !works[path]
 		warnings = append(warnings, b.units[i].warnings(static)...)
 	}
 	for _, path := range b.modules {
 		site.Files = append(site.Files, skeleton.File{Path: path})
 	}
-
-	output := p.Path(project.Output)
-	assets := filepath.Join(output, Assets)
-	if err := os.MkdirAll(assets, 0o755); err != nil {
-		return nil, err
+	for _, one := range b.spas {
+		site.Files = append(site.Files, skeleton.File{Path: one.Path})
 	}
-	stylesheet, err := b.styles(bundled.styles)
+
+	sheets, err := b.sheets(append([][]style{bundled.styles}, b.spaStyles(routes, inBrowser, bundled)...))
 	if err != nil {
 		return nil, err
 	}
+	stylesheet := sheets[0]
 	site.Assets = append(site.Assets, stylesheet.assets...)
 	bundled.files = append(bundled.files, stylesheet.inputs...)
 	if islands != nil {
@@ -143,6 +173,20 @@ func Build(p *project.Project) (*Result, error) {
 		bundled.files = append(bundled.files, islands.files...)
 		warnings = append(warnings, islands.warnings...)
 	}
+	if inBrowser != nil {
+		if err := b.spaHeads(routes, inBrowser, sheets[1:]); err != nil {
+			return nil, err
+		}
+		for _, file := range inBrowser.assets {
+			if err := writeHashedFile(file.Path, file.Contents); err != nil {
+				return nil, err
+			}
+			site.Assets = append(site.Assets, filepath.Base(file.Path))
+		}
+		site.Assets = append(site.Assets, inBrowser.sheets...)
+		bundled.files = append(bundled.files, inBrowser.files...)
+		warnings = append(warnings, inBrowser.warnings...)
+	}
 	if sheet := stylesheet.sheet; sheet != nil {
 		name := "styles." + digest(sheet)[:10] + ".css"
 		if err := writeHashedFile(filepath.Join(assets, name), sheet); err != nil {
@@ -152,6 +196,7 @@ func Build(p *project.Project) (*Result, error) {
 		site.Mounts = map[string]string{"head": `<link rel="stylesheet" href="` + AssetsURL + name + `">`}
 	}
 	slices.Sort(site.Assets)
+	site.Assets = slices.Compact(site.Assets)
 
 	data, err := site.Encode()
 	if err != nil {
@@ -163,7 +208,7 @@ func Build(p *project.Project) (*Result, error) {
 	}
 	// The warnings are kept with what the compiler made: whoever asks how
 	// the site stands learns them without compiling it again.
-	warnings = append(warnings, bundled.warnings...)
+	warnings = append(warnings, bundled.warnings...).once()
 	warned, err := json.Marshal(warnings)
 	if err != nil {
 		return nil, err
@@ -226,16 +271,22 @@ func Load(p *project.Project) (*Result, error) {
 }
 
 // sources is the list of what a project was compiled from: its templates,
-// the modules among its pages, and every file that went into the bundle
-// with a hash of its content; and the format of the skeleton, the version of
-// Svelte and the revision of the compiler that made it.
+// the modules among its pages, the files of its SPAs, and every file that
+// went into the bundles with a hash of its content; and the format of the
+// skeleton, the version of Svelte and the revision of the compiler that made
+// it.
 type sources struct {
 	Templates []string          `json:"templates"`
 	Modules   []string          `json:"modules"`
+	Spas      []project.Spa     `json:"spas"`
 	Files     map[string]string `json:"files"`
-	Format    int               `json:"format"`
-	Svelte    string            `json:"svelte"`
-	Revision  int               `json:"revision"`
+	// Below are the addresses of the SPAs that others lie below, and Beside
+	// the files of public/ that do: see besideSpas.
+	Below    []string `json:"below"`
+	Beside   []string `json:"beside"`
+	Format   int      `json:"format"`
+	Svelte   string   `json:"svelte"`
+	Revision int      `json:"revision"`
 }
 
 // The compiler can need a fresh build even when the format of the skeleton
@@ -245,8 +296,9 @@ type sources struct {
 // has Svelte compile the templates; 5 counts the files of the package
 // manager in every project; 6 bundles the packages of npm with the code; 7
 // takes Svelte from its package, which the package shugo depends on; 8 reads
-// the document from src/document.html.
-const sourcesRevision = 8
+// the document from src/document.html; 9 has SPAs, and takes into the code
+// of the pages what they show alone.
+const sourcesRevision = 9
 
 // packageFiles tell which packages of npm the project has. The packages
 // that the code of the site imports are bundled with it, and their files
@@ -256,7 +308,7 @@ var packageFiles = []string{"package.json", "bun.lock", "package-lock.json", "pn
 
 // sources hashes the files of the project that the compiled result depends on.
 func (b *builder) sources(bundled []string) sources {
-	out := sources{Templates: b.paths, Modules: b.modules, Files: map[string]string{}, Format: skeleton.Version, Svelte: svelte.Version, Revision: sourcesRevision}
+	out := sources{Templates: b.paths, Modules: b.modules, Spas: b.found, Below: b.below, Beside: b.beside, Files: map[string]string{}, Format: skeleton.Version, Svelte: svelte.Version, Revision: sourcesRevision}
 	// A template and the document count as they were read: they may have
 	// changed since.
 	for _, unit := range b.units {
@@ -362,7 +414,21 @@ func Changed(p *project.Project) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !slices.Equal(templates, compiled.Templates) || !slices.Equal(modules, compiled.Modules) {
+	spas, err := p.Spas()
+	if err != nil {
+		return false, err
+	}
+	same := func(a, b project.Spa) bool {
+		return a.Path == b.Path && slices.Equal(a.Files, b.Files) && slices.Equal(a.Modules, b.Modules)
+	}
+	if !slices.Equal(templates, compiled.Templates) || !slices.Equal(modules, compiled.Modules) || !slices.EqualFunc(spas, compiled.Spas, same) {
+		return true, nil
+	}
+	beside, err := besideSpas(p, compiled.Below)
+	if err != nil {
+		return false, err
+	}
+	if !slices.Equal(beside, compiled.Beside) {
 		return true, nil
 	}
 	// The files are read several at once: a package of icons brings
@@ -419,13 +485,26 @@ type builder struct {
 	startCompilers sync.Once
 	// islands are the parts of the graphs of the islands Svelte compiled.
 	islands islandParts
+	// found are the SPAs of the project, spas what the build knows of those
+	// that have an address, and browser the parts of their graphs Svelte
+	// compiled. The numbers of their files follow those of the modules.
+	found   []project.Spa
+	spas    []*spa
+	browser browserParts
+	// below are the addresses of the SPAs that others lie below, and beside
+	// the files of public/ that do: see besideSpas.
+	below, beside []string
+	// shown are the files that pages show, when it matters before anything
+	// is bundled; nil when it does not. See findShown.
+	shown map[string]bool
 	// packages are what the build has read of the packages of npm the code
 	// imports, and libraries the components of packages Svelte compiled
 	// for the pages, by their paths from the root of the project.
 	packages  npmPackages
 	libraries sync.Map
 	// loaded are the components of packages and the modules with runes
-	// Svelte compiled for the pages, as the bundler takes them.
+	// Svelte compiled for the pages, and the modules of the framework it
+	// compiled for SPAs, as the bundler takes them.
 	loaded loadedFiles
 }
 
@@ -479,7 +558,11 @@ func (b *builder) compile() error {
 // work at once.
 func (b *builder) compilers() (*svelte.Pool, error) {
 	b.startCompilers.Do(func() {
-		b.svelte, b.svelteFailed = b.sveltePackage.StartPool(b.project.Runtime(), b.project.Root, min(runtime.NumCPU(), 1+len(b.paths)/32, 4))
+		files := len(b.paths)
+		for _, one := range b.found {
+			files += len(one.Files)
+		}
+		b.svelte, b.svelteFailed = b.sveltePackage.StartPool(b.project.Runtime(), b.project.Root, min(runtime.NumCPU(), 1+files/32, 4))
 	})
 	return b.svelte, b.svelteFailed
 }
@@ -508,14 +591,64 @@ func (b *builder) compileTemplate(path string) (*unit, error) {
 		return nil, err
 	}
 	u := &unit{path: path, source: string(source), role: roleOf(path), Template: compiled}
+	if len(u.IslandErrors) > 0 && (u.role != component || len(b.spas) == 0) {
+		return nil, mistakes(path, u.IslandErrors)
+	}
 	if u.role == layout && !u.Facts.Renders {
 		return nil, Errors{{Path: path, Line: 1, Column: 1, Message: "a layout shows the page inside itself: put {@render children()} where the page goes, with let { children } = $props()"}}
 	}
 	return u, nil
 }
 
-// routes makes a route of every page and of every module among the pages,
-// and finds the layouts around the pages.
+// segmentsOf returns the segments of a route as the skeleton has them, and
+// whether there is a parameter among them.
+func segmentsOf(r route.Route) (out []skeleton.Segment, dynamic bool) {
+	out = []skeleton.Segment{}
+	for _, s := range r.Segments {
+		switch s.Kind {
+		case route.Param:
+			out, dynamic = append(out, skeleton.Segment{Param: s.Name}), true
+		case route.Rest:
+			out, dynamic = append(out, skeleton.Segment{Rest: s.Name}), true
+		default:
+			out = append(out, skeleton.Segment{Text: s.Name})
+		}
+	}
+	return out, dynamic
+}
+
+// layoutsAround returns the layouts around a file among the pages, the
+// outermost first: every folder from src/pages/ down to it may hold one.
+func (b *builder) layoutsAround(file string) []int {
+	out := []int{}
+	for _, dir := range foldersTo(file, project.Pages) {
+		if layout, found := b.ids[dir+"/"+route.Layout]; found {
+			out = append(out, layout)
+		}
+	}
+	return out
+}
+
+// foldersTo returns the folders from top down to the one a file lies in.
+func foldersTo(file, top string) []string {
+	relative, inside := strings.CutPrefix(file, top+"/")
+	if !inside {
+		return nil
+	}
+	out := []string{top}
+	for dir := top; ; {
+		name, rest, deeper := strings.Cut(relative, "/")
+		if !deeper {
+			return out
+		}
+		dir += "/" + name
+		out = append(out, dir)
+		relative = rest
+	}
+}
+
+// routes makes a route of every page, of every module among the pages and of
+// every SPA, and finds the layouts around the pages and the SPAs.
 func (b *builder) routes() ([]skeleton.Route, error) {
 	// A file among the pages: a page of templates, or a module, which has
 	// no unit and whose number follows those of the templates.
@@ -553,41 +686,22 @@ func (b *builder) routes() ([]skeleton.Route, error) {
 		}
 		shapes[p.Shape()] = f.path
 
-		r := skeleton.Route{File: f.id, Pattern: p.Pattern(), Segments: []skeleton.Segment{}, Extension: p.Extension, Layouts: []int{}}
-		dynamic := false
-		for _, s := range p.Segments {
-			switch s.Kind {
-			case route.Param:
-				r.Segments = append(r.Segments, skeleton.Segment{Param: s.Name})
-				dynamic = true
-			case route.Rest:
-				r.Segments = append(r.Segments, skeleton.Segment{Rest: s.Name})
-				dynamic = true
-			default:
-				r.Segments = append(r.Segments, skeleton.Segment{Text: s.Name})
-			}
-		}
+		segments, dynamic := segmentsOf(p)
+		r := skeleton.Route{File: f.id, Pattern: p.Pattern(), Segments: segments, Extension: p.Extension, Layouts: []int{}}
 		// What a module exports is known when it runs.
 		if f.unit != nil && dynamic && !f.unit.Facts.Paths {
 			errorf(`the name of this page has a parameter, so its <script module> must say which pages there are: import { query } from "shugo"; export function getStaticPaths() { return query("products").select("slug").all().map((row) => ({ params: { slug: row.slug } })) }; without a data database, return the list itself: [{ params: { … } }]`)
 		}
-		// Every folder from src/pages/ down to a page may hold a layout. A
-		// module gives files that are not HTML, and has none.
-		for dir := project.Pages; f.unit != nil; {
-			if layout, found := b.ids[dir+"/"+route.Layout]; found {
-				r.Layouts = append(r.Layouts, layout)
-			}
-			rest := strings.TrimPrefix(f.path, dir+"/")
-			name, _, deeper := strings.Cut(rest, "/")
-			if !deeper {
-				break
-			}
-			dir += "/" + name
+		// A module gives files that are not HTML, and has no layouts.
+		if f.unit != nil {
+			r.Layouts = b.layoutsAround(f.path)
 		}
 		parsed[f.id] = p
 		out = append(out, r)
 	}
-	if len(errs) > 0 {
+	pathOf := func(id int) string { return slices.Concat(b.paths, b.modules)[id] }
+	out, more := b.spaRoutes(out, parsed, shapes, pathOf)
+	if errs = append(errs, more...); len(errs) > 0 {
 		return nil, errs
 	}
 	route.Sort(out, func(r skeleton.Route) route.Route { return parsed[r.File] })
@@ -604,48 +718,74 @@ type bundled struct {
 	// chain of imports: the templates among them are shown on static pages.
 	// An island ends a chain, since what it imports is bundled apart.
 	shown    map[string]bool
-	styles   []style // the style sheets in the order they apply
+	styles   []style                         // the style sheets in the order they apply
+	stylesOf func(modules ...string) []style // those that modules bring, alone
 	warnings Errors
 	search   bool
 }
 
-// bundle links the modules of all files, the code they import and the
+// bundle links the modules of the pages, the code they import and the
 // library of the framework into one file.
-func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundled, error) {
-	root := b.project.Root
-	// The entry names the module of every file, the templates and then the
-	// modules among the pages: a page is computed from its route, and a
-	// shared block from its name alone, so any file may be what a
-	// computation starts from. The rest of what the run needs to know is in
-	// the skeleton of the site.
+func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput, spas *spaOutput) (*bundled, error) {
+	// The entry names the modules of the pages, of their layouts, of the
+	// modules among them and of the documents of the SPAs: a page is computed
+	// from its route, and a shared block from a component that one of them
+	// shows. A component comes in with what shows it, so one that only
+	// islands and SPAs show stays out with all it imports: that is code for
+	// the browser. The rest of what the run needs to know is in the skeleton
+	// of the site.
 	//
-	// Pages and layouts come first, in their order: style sheets apply in
-	// the order of imports, and that order starts from the pages.
-	routed := map[int]bool{}
-	for _, r := range routes {
-		routed[r.File] = true
-		for _, layout := range r.Layouts {
-			routed[layout] = true
-		}
-	}
+	// The files come in their order: style sheets apply in the order of
+	// imports.
+	imported := routed(routes)
 	var entry strings.Builder
 	entry.WriteString("import { run } from \"shugo:runtime\";\n")
 	var table, pages []string
-	files := append(slices.Clip(b.paths), b.modules...)
-	for _, first := range []bool{true, false} {
-		for id, path := range files {
-			if routed[id] == first {
-				fmt.Fprintf(&entry, "import * as $%d from %s;\n", id, quote("./"+path))
-				table = append(table, fmt.Sprintf("[%d, $%d]", id, id))
-				if first {
-					pages = append(pages, path)
-				}
-			}
+	files := slices.Concat(b.paths, b.modules)
+	for id, path := range files {
+		if imported[id] {
+			fmt.Fprintf(&entry, "import * as $%d from %s;\n", id, quote("./"+path))
+			table = append(table, fmt.Sprintf("[%d, $%d]", id, id))
+			pages = append(pages, path)
 		}
+	}
+	for i := range b.spas {
+		id := len(files) + i
+		fmt.Fprintf(&entry, "import * as $%d from %s;\n", id, quote(fmt.Sprintf("%s%d", spaDocument, id)))
+		table = append(table, fmt.Sprintf("[%d, $%d]", id, id))
 	}
 	fmt.Fprintf(&entry, "await run([%s]);\n", strings.Join(table, ", "))
 
 	compiled := map[string]bool{} // see lazily
+	result := lazily(b.serverOptions(entry.String(), islands, spas, compiled), compiled)
+	if len(result.Errors) > 0 {
+		return nil, b.diagnoseAll(result.Errors)
+	}
+	out := &bundled{}
+	for _, file := range result.OutputFiles {
+		if strings.HasSuffix(file.Path, ".map") {
+			out.smap = file.Contents
+		} else {
+			out.code = file.Contents
+		}
+	}
+	for _, message := range result.Warnings {
+		// A page without getStaticPaths is what most pages are.
+		if message.ID != "import-is-undefined" {
+			out.warnings = append(out.warnings, b.warning(message))
+		}
+	}
+	if err := b.graph(result.Metafile, pages, out, compiled); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// serverOptions are the options of a bundle of code for the server that
+// starts from entry. compiled are the files of packages that Svelte compiles
+// which the bundle takes in, see lazily.
+func (b *builder) serverOptions(entry string, islands *islandOutput, spas *spaOutput, compiled map[string]bool) api.BuildOptions {
+	root := b.project.Root
 	plugin := api.Plugin{Name: "shugo", Setup: func(build api.PluginBuild) {
 		rejectOldTemplates(build)
 		// A layout wraps the pages of its folder by itself; the entry
@@ -684,7 +824,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			case "shugo:runtime":
 				contents = jsrt.Source
 			case "shugo:entry":
-				contents = entry.String()
+				contents = entry
 			case "shugo:query":
 				contents = jsrt.Query
 			case shugoModule:
@@ -701,6 +841,11 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 				}
 				contents = islands.eval
 			default:
+				id, err := strconv.Atoi(strings.TrimPrefix(args.Path, spaDocument))
+				if at := id - len(b.paths) - len(b.modules); err == nil && spas != nil && at >= 0 && at < len(spas.places) {
+					contents = spaModule(id, spas.places[at])
+					break
+				}
 				return api.OnLoadResult{}, fmt.Errorf(`there is no module %s: a project imports from "shugo"`, args.Path)
 			}
 			return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: root}, nil
@@ -711,7 +856,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 		build.OnLoad(api.OnLoadOptions{Filter: `\.svelte$`}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			rel := b.relative(args.Path)
 			if project.IsIsland(rel) {
-				if islands == nil || islands.names[rel].path == "" {
+				if islands == nil || (islands.names[rel].path == "" && !islands.any) {
 					return api.OnLoadResult{}, fmt.Errorf("import the island %s as a default component directly in a regular %s template", rel, project.TemplateExtension)
 				}
 				contents := `import { island } from "shugo:runtime"; import { islands } from "shugo:island-eval"; export default island(islands.get(` + quote(rel) + `));`
@@ -720,6 +865,8 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			id, known := b.ids[rel]
 			switch {
 			case known:
+			case project.SpaOf(rel) != "":
+				return api.OnLoadResult{}, fmt.Errorf("%s is a part of the SPA %s, which lives in the browser alone, and a page cannot show it: what both show goes into a component of src/components/", rel, project.SpaOf(rel))
 			case args.Suffix == "":
 				if name, _ := project.PackageOf(args.Path); name != "" {
 					if stand, ok := later(args.Path, compiled); ok {
@@ -758,7 +905,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 			return api.OnLoadResult{Contents: &empty, Loader: api.LoaderJS}, nil
 		})
 	}}
-	result := lazily(api.BuildOptions{
+	return api.BuildOptions{
 		EntryPoints:   []string{"shugo:entry"},
 		Bundle:        true,
 		Format:        api.FormatESModule,
@@ -776,28 +923,7 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput) (*bundl
 		Metafile:      true,
 		Write:         false,
 		LogLevel:      api.LogLevelSilent,
-	}, compiled)
-	if len(result.Errors) > 0 {
-		return nil, b.diagnoseAll(result.Errors)
 	}
-	out := &bundled{}
-	for _, file := range result.OutputFiles {
-		if strings.HasSuffix(file.Path, ".map") {
-			out.smap = file.Contents
-		} else {
-			out.code = file.Contents
-		}
-	}
-	for _, message := range result.Warnings {
-		// A page without getStaticPaths is what most pages are.
-		if message.ID != "import-is-undefined" {
-			out.warnings = append(out.warnings, b.warning(message))
-		}
-	}
-	if err := b.graph(result.Metafile, pages, out, compiled); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // conditions are those of the exports of packages the bundler takes: a
@@ -878,26 +1004,15 @@ func (b *builder) runeModule(path string) (api.OnLoadResult, error) {
 
 func (b *builder) compileRuneModule(path string) (api.OnLoadResult, error) {
 	rel := b.relative(path)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return api.OnLoadResult{}, err
-	}
-	source, types := string(data), (*sourcemap.Map)(nil)
-	if strings.HasSuffix(path, ".ts") {
-		stripped := api.Transform(source, api.TransformOptions{Loader: api.LoaderTS, Target: api.ESNext, Sourcefile: pathBase(rel), Sourcemap: api.SourceMapExternal, LogLevel: api.LogLevelSilent})
-		if len(stripped.Errors) > 0 {
-			return api.OnLoadResult{Errors: stripped.Errors}, nil
-		}
-		if types, err = sourcemap.Parse(stripped.Map); err != nil {
+	source, types, err := withoutTypes(path)
+	var compiled *svelte.Template
+	if err == nil {
+		var compilers *svelte.Pool
+		if compilers, err = b.compilers(); err != nil {
 			return api.OnLoadResult{}, err
 		}
-		source = string(stripped.Code)
+		compiled, err = compilers.CompileModule(rel, source)
 	}
-	compilers, err := b.compilers()
-	if err != nil {
-		return api.OnLoadResult{}, err
-	}
-	compiled, err := compilers.CompileModule(rel, source)
 	var found svelte.Mistakes
 	if errors.As(err, &found) {
 		return api.OnLoadResult{Errors: messagesOf(rel, found, types)}, nil
@@ -919,6 +1034,27 @@ func (b *builder) compileRuneModule(path string) (api.OnLoadResult, error) {
 		warnings = messagesOf(rel, compiled.Warnings, types)
 	}
 	return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS, ResolveDir: filepath.Dir(path), Warnings: warnings}, nil
+}
+
+// withoutTypes reads a file that Svelte compiles and takes the types away from
+// a .svelte.ts file: Svelte reads JavaScript alone. types leads from the code
+// to the file; nil for a file of another kind. A mistake in the file comes as
+// svelte.Mistakes.
+func withoutTypes(path string) (code string, types *sourcemap.Map, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.HasSuffix(path, ".svelte.ts") {
+		return string(data), nil, err
+	}
+	stripped := api.Transform(string(data), api.TransformOptions{Loader: api.LoaderTS, Target: api.ESNext, Sourcefile: filepath.Base(path), Sourcemap: api.SourceMapExternal, LogLevel: api.LogLevelSilent})
+	if len(stripped.Errors) > 0 {
+		var found svelte.Mistakes
+		for _, m := range stripped.Errors {
+			found = append(found, svelte.Message{Line: m.Location.Line, Column: m.Location.Column + 1, Text: m.Text})
+		}
+		return "", nil, found
+	}
+	types, err = sourcemap.Parse(stripped.Map)
+	return string(stripped.Code), types, err
 }
 
 // messagesOf tells the bundler of mistakes or warnings of Svelte in a file.
@@ -1047,6 +1183,10 @@ const shugoExports = "export { query, paginate, page } from \"shugo:runtime\";\n
 // svelteServer is svelte/internal/server as the code Svelte compiled takes it.
 const svelteServer = "shugo:svelte-server"
 
+// spaDocument, with the number of an SPA among the files, is the module of
+// the page that is its document.
+const spaDocument = "shugo:spa-document-"
+
 // compiledSuffix names the component Svelte compiled from a template.
 const compiledSuffix = "?svelte"
 
@@ -1059,11 +1199,7 @@ const compiledSuffix = "?svelte"
 // of the bundle, and are no sources of it.
 func (b *builder) graph(metafile string, pages []string, out *bundled, compiled map[string]bool) error {
 	var meta struct {
-		Inputs map[string]struct {
-			Imports []struct {
-				Path string `json:"path"`
-			} `json:"imports"`
-		} `json:"inputs"`
+		Inputs  metaInputs `json:"inputs"`
 		Outputs map[string]struct {
 			Inputs map[string]struct {
 				Bytes int `json:"bytesInOutput"`
@@ -1077,35 +1213,13 @@ func (b *builder) graph(metafile string, pages []string, out *bundled, compiled 
 	for _, file := range meta.Outputs {
 		out.search = out.search || file.Inputs["shugo:"+searchModule].Bytes > 0
 	}
-	names := make([]string, 0, len(meta.Inputs))
-	for name := range meta.Inputs {
-		names = append(names, name)
-		// The library of the framework and the entry are not files, the
-		// component Svelte compiled from a template is the template, and a
-		// file of a package that later stood for was not taken in.
-		if !strings.Contains(name, ":") && !strings.HasSuffix(name, compiledSuffix) && !b.leftOut(name, compiled) {
-			out.files = append(out.files, name)
-		}
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(meta.Inputs))
+	out.files = b.filesIn(meta.Inputs, compiled)
 
-	// The entry imports every file, so that any of them can be computed: a
-	// file is shown when a page leads to it. The code of an island imports
+	// A file is shown when a page leads to it. The code of an island imports
 	// the islands' own bundle, which holds the modules of their graphs.
 	out.shown = map[string]bool{}
-	var show func(name string)
-	show = func(name string) {
-		if out.shown[name] {
-			return
-		}
-		out.shown[name] = true
-		for _, imported := range meta.Inputs[name].Imports {
-			show(imported.Path)
-		}
-	}
-	for _, page := range pages {
-		show(page)
-	}
+	meta.Inputs.walk(func(name string) { out.shown[name] = true }, pages...)
 
 	// A file that depends on the page passes that on to all that import it,
 	// and so does a file that depends on the place a component stands at.
@@ -1164,29 +1278,20 @@ func (b *builder) graph(metafile string, pages []string, out *bundled, compiled 
 		}
 	}
 
-	// Style sheets apply in the order of imports, a module's own after
-	// those of the modules it imports.
-	seen := map[string]bool{}
-	var visit func(name string)
-	visit = func(name string) {
-		if seen[name] {
-			return
-		}
-		seen[name] = true
-		for _, imported := range meta.Inputs[name].Imports {
-			visit(imported.Path)
-		}
-		if strings.HasSuffix(name, ".css") {
-			out.styles = append(out.styles, style{path: b.project.Path(filepath.FromSlash(name))})
-		} else if u := b.unitOf(name); u != nil && u.CSS != "" && !strings.HasSuffix(name, compiledSuffix) {
-			out.styles = append(out.styles, style{text: u.CSS, from: u.path})
-		} else if library := b.libraryOf(name); library != nil && library.CSS != "" {
-			out.styles = append(out.styles, style{text: library.CSS, from: name})
-		}
+	out.stylesOf = func(modules ...string) []style {
+		return b.stylesIn(meta.Inputs, func(name string) (style, bool) {
+			if u := b.unitOf(name); u != nil && u.CSS != "" && !strings.HasSuffix(name, compiledSuffix) {
+				return style{text: u.CSS, from: u.path}, true
+			}
+			if library := b.libraryOf(name); library != nil && library.CSS != "" {
+				return style{text: library.CSS, from: name}, true
+			}
+			return style{}, false
+		}, modules...)
 	}
 	for _, name := range names {
 		if strings.HasSuffix(name, "shugo:entry") {
-			visit(name)
+			out.styles = out.stylesOf(name)
 		}
 	}
 	return nil

@@ -83,13 +83,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if page.Found && address != notFound {
+	// An SPA answers all its addresses with one document. The status tells
+	// whether a screen of it is shown at this one; at the address of the
+	// document there may be none.
+	var document string
+	status := http.StatusOK
+	if page.Site != nil && (!page.Found || page.Site.Routes[page.Route].Spa != nil) {
+		if spa, screen, ok := page.Site.Spa(r.URL.EscapedPath()); ok {
+			document = spa
+			if !screen {
+				status = http.StatusNotFound
+			}
+		}
+	}
+	if page.Found && address != notFound && status == http.StatusOK {
 		*buffer = page.Body
 		if filtered {
 			w.Header().Set("X-Robots-Tag", "noindex")
 			w.Header().Set("Link", fmt.Sprintf("<%s>; rel=\"canonical\"", (&url.URL{Path: address}).EscapedPath()))
 		}
-		s.answer(w, r, http.StatusOK, page)
+		s.answer(w, r, status, page)
 		return
 	}
 	if page.Site != nil {
@@ -101,8 +114,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.file(w, r, s.Public, address) {
 		return
 	}
-	// No page and no file: the page for that, or a plain answer.
-	page, err = s.Pages.Render((*buffer)[:0], notFound)
+	// No page and no file: the document of the SPA the address belongs to,
+	// the page for what is not there, or a plain answer.
+	if document == "" {
+		document, status, replace = notFound, http.StatusNotFound, nil
+	}
+	page, err = s.Pages.render((*buffer)[:0], document, replace)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -112,7 +129,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	*buffer = page.Body
-	s.answer(w, r, http.StatusNotFound, page)
+	s.answer(w, r, status, page)
 }
 
 // answer answers with a page. The page may differ at the next request, so

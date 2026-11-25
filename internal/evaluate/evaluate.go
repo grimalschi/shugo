@@ -539,7 +539,7 @@ func relist(w *worker, k *keeper, routes []int, pages map[string]int) error {
 				// A less exact route may give the same address: it was
 				// hidden behind this one so far.
 				for other := route + 1; other < len(k.site.Routes); other++ {
-					if !done[other] && fits(&k.site.Routes[other], path) {
+					if !done[other] && k.site.Routes[other].Fits(path) {
 						next = append(next, other)
 					}
 				}

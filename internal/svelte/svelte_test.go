@@ -88,7 +88,8 @@ func TestRequestBindings(t *testing.T) {
 	}
 }
 
-// The mistakes that are Shugo's own are told as Svelte tells its own.
+// The mistakes that are Shugo's own are told as Svelte tells its own. Those in
+// the tags of islands come apart: they are none in an SPA.
 func TestMistakes(t *testing.T) {
 	c := compiler(t)
 	for _, test := range []struct{ source, message string }{
@@ -112,10 +113,13 @@ func TestMistakes(t *testing.T) {
 		{`<script>export function getStaticPaths() { return [] }</script>`, "getStaticPaths goes into <script module>"},
 		{`<p>{#if x}</p>`, "1:11: `</p>` attempted to close an element that was not open"},
 	} {
-		_, err := c.Compile("src/pages/index.svelte", test.source)
-		var found Mistakes
-		if !errors.As(err, &found) || len(found) != 1 || !strings.Contains(found.Error(), test.message) {
-			t.Errorf("compile %s: got %v, want %q", test.source, err, test.message)
+		got, err := c.Compile("src/pages/index.svelte", test.source)
+		found := Mistakes(got.IslandErrors)
+		if err != nil {
+			errors.As(err, &found)
+		}
+		if len(found) != 1 || !strings.Contains(found.Error(), test.message) {
+			t.Errorf("compile %s: got %v %v, want %q", test.source, err, found, test.message)
 		}
 	}
 }
@@ -214,6 +218,67 @@ func TestBrowserOnly(t *testing.T) {
 	} {
 		if len(got.BrowserOnly) != 2 || got.BrowserOnly[i].Text != want {
 			t.Errorf("messages: %+v", got.BrowserOnly)
+		}
+	}
+}
+
+// A file of an SPA is compiled for the browser alone, and what it cannot do
+// there is told at its place.
+func TestCompileBrowser(t *testing.T) {
+	c := compiler(t)
+	got, err := c.CompileBrowser("src/pages/admin.spa/+layout.svelte", `<script lang="ts">
+  import { page } from "shugo"
+  import Box from "@/components/Box.island.svelte"
+  let { children } = $props()
+  let open: boolean = $state(false)
+</script>
+<button onclick={() => (open = !open)}>{page.url.pathname}</button><Box />
+{#if open}{@render children()}{/if}
+<style>button { color: red }</style>`, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Code, "svelte/internal/client") || !strings.Contains(got.Map, `"sources":["+layout.svelte"]`) || !strings.HasPrefix(got.CSS, "button.svelte-") {
+		t.Errorf("code: %s\nmap: %s\ncss: %s", got.Code, got.Map, got.CSS)
+	}
+	if !got.Renders || got.Paths != nil || len(got.Warnings) != 0 {
+		t.Errorf("renders %v, paths %v, warnings %v", got.Renders, got.Paths, got.Warnings)
+	}
+
+	listed, err := c.CompileBrowser("src/pages/admin.spa/[id].svelte", "<script module>\nexport const getStaticPaths = () => []\n</script>\n<img src=\"a.png\">", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed.Renders || listed.Paths == nil || listed.Paths.Line != 2 || len(listed.Warnings) != 1 || listed.Warnings[0].Line != 4 {
+		t.Errorf("renders %v, paths %+v, warnings %+v", listed.Renders, listed.Paths, listed.Warnings)
+	}
+
+	module, err := c.CompileBrowser("src/pages/admin.spa/count.svelte.js", "export const count = $state({ n: 1 })", true, false)
+	if err != nil || !strings.Contains(module.Code, "svelte/internal/client") {
+		t.Errorf("a module: %+v %v", module, err)
+	}
+	// A component of a package is its own: it may be written as in Svelte 4,
+	// and is not warned of.
+	library, err := c.CompileBrowser("node_modules/cards/Card.svelte", "<script>export let title</script>\n<img src={title}>", false, true)
+	if err != nil || len(library.Warnings) != 0 {
+		t.Errorf("a component of a package: %+v %v", library, err)
+	}
+
+	for source, want := range map[string]string{
+		"<script>\nimport { query as ask } from \"shugo\"\n</script>":   "2:10: query reads the data database: the data database of the site is not in the browser, where an SPA lives: take the data from an API with fetch",
+		"<script>\nconst all = await fetch(\"/api\")\n</script>\n{all}": "2:13: a screen does not wait in its script: keep the promise",
+		"<Search request:initial={1} />":                                "1:9: request:initial has the server render an island with the search of the address, and an SPA lives in the browser alone",
+		"<html><body>x</body></html>":                                   "1:1: <html> is written in src/document.html",
+		"<script>\nexport let title\n</script>":                         "2:1: ",
+	} {
+		_, err := c.CompileBrowser("src/pages/admin.spa/index.svelte", source, false, false)
+		var mistakes Mistakes
+		if !errors.As(err, &mistakes) || len(mistakes) == 0 {
+			t.Errorf("%s: %v", source, err)
+			continue
+		}
+		if text := fmt.Sprintf("%d:%d: %s", mistakes[0].Line, mistakes[0].Column, mistakes[0].Text); !strings.HasPrefix(text, want) {
+			t.Errorf("%s:\n got %s\nwant %s", source, text, want)
 		}
 	}
 }

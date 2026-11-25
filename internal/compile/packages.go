@@ -2,6 +2,7 @@ package compile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,7 +87,14 @@ func sveltekit(args api.OnResolveArgs) error {
 	if first == "$lib" {
 		return fmt.Errorf("%s is how SvelteKit names src/lib/, and Shugo names it @/lib: import from %q", args.Path, "@/lib"+strings.TrimPrefix(args.Path, "$lib"))
 	}
-	return fmt.Errorf("%s is a module of SvelteKit, and Shugo is not SvelteKit", args.Path)
+	told := fmt.Sprintf("%s is a module of SvelteKit, and Shugo is not SvelteKit", args.Path)
+	switch args.Path {
+	case "$app/state", "$app/stores":
+		told += `: page comes from the module shugo, import { page } from "shugo"`
+	case "$app/navigation":
+		told += `: the browser goes to an address by itself, location.assign("/admin/products"), and takes another query without it, history.replaceState(null, "", "?page=2"); an SPA follows both`
+	}
+	return errors.New(told)
 }
 
 // packageName returns the package an import names: "date-fns" of

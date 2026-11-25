@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,21 +118,50 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 			return err
 		}
 		next.Store, next.Version, done.Pages = mark.Store, mark.Version, totals.Pages
+		for route := range site.Routes {
+			done.Files += len(screenFiles(site, route))
+		}
 		src := &source{view: v}
 		files := map[string]struct{}{} // the files of modules the folder has
+		missing := missingSite(site)
 		var body []byte
 		writePage := func(path string, route int, data []byte) error {
 			done.Built++
-			if body, err = build(body[:0], site, route, data, src); err != nil {
+			in := site
+			if path == notFound {
+				in = missing
+			}
+			if body, err = build(body[:0], in, route, data, src); err != nil {
 				return fmt.Errorf("page %s: %w", path, err)
 			}
 			name := pageFile(site, route, path)
 			if site.FileRoute(route) {
 				files[name] = struct{}{}
 			}
+			for _, screen := range screenFiles(site, route) {
+				if err := write(screen, body); err != nil {
+					return err
+				}
+			}
 			return write(name, body)
 		}
 		defer func() { next.Files = slices.Sorted(maps.Keys(files)) }()
+		kept := map[string]struct{}{}
+		// A site without a page for what is not there gets one when it has
+		// SPAs: there the hosts of files open them.
+		if _, copied := next.Copied[missingFile]; missing != site && !copied {
+			_, _, has, err := v.Page(notFound)
+			if err != nil {
+				return err
+			}
+			if !has {
+				kept[missingFile] = struct{}{}
+				done.Files++
+				if err := write(missingFile, missingPage(missing)); err != nil {
+					return err
+				}
+			}
+		}
 
 		if last.Store == mark.Store && mark.Origin <= last.Version && last.Version <= mark.Version {
 			for _, name := range last.Files {
@@ -149,9 +179,11 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 				return remove(name)
 			})
 		}
-		kept := map[string]struct{}{}
 		err = v.Pages(func(path string, route int, data []byte) error {
 			kept[pageFile(site, route, path)] = struct{}{}
+			for _, screen := range screenFiles(site, route) {
+				kept[screen] = struct{}{}
+			}
 			return writePage(path, route, data)
 		})
 		if err != nil || !followed {
@@ -171,7 +203,7 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 	if err != nil {
 		return done, err
 	}
-	done.Files = done.Pages + len(next.Copied)
+	done.Files += done.Pages + len(next.Copied)
 	data, err := json.Marshal(next)
 	if err != nil {
 		return done, err
@@ -294,7 +326,85 @@ func pageFile(site *skeleton.Site, route int, address string) string {
 	case "/":
 		return "index.html"
 	case notFound:
-		return "404.html"
+		return missingFile
 	}
 	return strings.TrimPrefix(address, "/") + ".html"
+}
+
+// missingFile is where hosts of files look for the page of an address that
+// has none.
+const missingFile = "404.html"
+
+// screenFiles returns the files a route of an SPA has beside that of its
+// document, each the document again: /admin/products is
+// admin/products.html. A host of files gives them out as it does pages. The
+// addresses of a screen with a parameter are not known, and those it answers
+// with the page for what is not there: see missingSite.
+func screenFiles(site *skeleton.Site, route int) []string {
+	r := &site.Routes[route]
+	if r.Spa == nil {
+		return nil
+	}
+	var out []string
+	for _, screen := range r.Spa.Screens {
+		known := screen.Pattern != r.Pattern
+		for _, segment := range screen.Segments {
+			known = known && segment.Text != ""
+		}
+		if known {
+			out = append(out, strings.TrimPrefix(screen.Pattern, "/")+".html")
+		}
+	}
+	return out
+}
+
+// missingSite returns the site as its page for what is not there is exported
+// with: where there are SPAs, the page opens the document of the one the
+// address belongs to. shugo serve does so itself, and so does a host with a
+// rule that answers /admin/… with admin.html.
+func missingSite(site *skeleton.Site) *skeleton.Site {
+	var bases []string
+	for _, r := range site.Routes {
+		if r.Spa != nil && r.Spa.Below {
+			bases = append(bases, (&url.URL{Path: r.Pattern}).EscapedPath())
+		}
+	}
+	if len(bases) == 0 {
+		return site
+	}
+	list, _ := json.Marshal(bases)
+	out := *site
+	out.Mounts = maps.Clone(site.Mounts)
+	if out.Mounts == nil {
+		out.Mounts = map[string]string{}
+	}
+	out.Mounts["head"] = fmt.Sprintf(openSpa, list) + out.Mounts["head"]
+	return &out
+}
+
+// openSpa puts the document of an SPA in the place of the page it stands in.
+// The address stays as it is, and the SPA shows the screen it has. Without
+// the document, the page is shown.
+const openSpa = `<script>(async () => {
+  const at = location.pathname, base = %s.find((base) => at === base || at.startsWith(base + "/"));
+  if (base === undefined) return;
+  const { style } = document.documentElement;
+  style.display = "none";
+  try {
+    const answer = await fetch(base + ".html");
+    if (!answer.ok) throw answer;
+    const text = await answer.text();
+    if (document.readyState === "loading") await new Promise((then) => document.addEventListener("DOMContentLoaded", then));
+    document.open();
+    document.write(text);
+    document.close();
+  } catch {
+    style.display = "";
+  }
+})()</script>`
+
+// missingPage is the page for what is not there of a site that has none of
+// its own.
+func missingPage(site *skeleton.Site) []byte {
+	return []byte(site.Shell.Before + "<title>404</title>" + site.Mounts["head"] + site.Shell.Middle + "<h1>404</h1>\n<p>Page not found</p>" + site.Shell.After)
 }

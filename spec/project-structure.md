@@ -4,7 +4,7 @@ The document describes what folders and files are in the project on Shugo and wh
 
 ## Decisions
 
-- Pages, layouts and common components are `.svelte` files. The entry points for hydration are indicated by the suffix `.island.svelte`. The rest of the project code is TypeScript.
+- Pages, layouts and common components are `.svelte` files. The entry points for hydration are indicated by the suffix `.island.svelte`. A folder `x.spa/` and a page `x.spa.svelte` live in the browser alone (the decision of the author of the project 24 November 2026), see [SPAs](spas.md). The rest of the project code is TypeScript.
 - Project settings are the `shugo.json` file at the root.
 - Everything that framework writes is stored in the `_build` folder.
 - The site code is in the folder `src/` (the decision of the author of the project 21 November 2026 year).
@@ -28,7 +28,8 @@ tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
   document.html  the document every page stands in: <html>, <head>, <body>
   pages/         pages and layouts; the location of the file specifies the address;
-                 modules like sitemap.xml.ts give files not in HTML
+                 modules like sitemap.xml.ts give files not in HTML;
+                 admin.spa/ is a section that lives in the browser alone
   components/    components
   lib/           general code on TypeScript: functions, constants
   styles/        styles
@@ -44,6 +45,7 @@ _build/          result of the framework, data.db among it; git is not included
 - The npm package is placed by `bun add date-fns` or `npm install date-fns` and imported by name. What the assembly can't take, she says at the import site: the package is not – `date-fns is not installed: bun add date-fns`; the command is on the project blocking file; the package needs another version of Svelte on its `peerDependencies` or `dependencies` – an error with both versions; the package does not bring JavaScript, such as the `.node` home code – an error with a clue to take the package into one JavaScript. The package that reads the file next to its code doesn't find it -- the package code now in `_build/` -- and falls when you compute with a clue.
 - `src/components/`, `src/lib/` and `src/styles/` are agreements: framework finds files by import, not by folder names.
 - `.svelte` files are only searched in `src/`, except for `node_modules` and hidden folders. Importing a `.svelte` file on the way out of `src/` is an assembly error with a hint of where it belongs. A `.svelte` component of an npm package is imported as its package says and compiled as it is written, with runes or without; only the components the code uses are compiled and count as sources of the build. A module of SvelteKit, `$app/…` or `$lib/…`, is a build error that says Shugo is not SvelteKit.
+- The folder of an SPA, `src/pages/admin.spa/`, holds its screens, their layouts and, in `.ts` and `.js` files, code for the browser. See [SPAs](spas.md).
 - Islands can lie next to pages in `src/pages/`. The address is set by the page using the island. For ordinary components, the `_components/` folder will be suitable next to the page.
 - `@/` in import means folder `src/`: `import { price } from "@/lib/shop"`.
 - `public/`, `data/` and `shugo.json` lie at the root, like `static/` and the settings in SvelteKit. `@/` in a file of `data/` means `src/` too, but the tables need nothing of the site.
@@ -72,11 +74,11 @@ All fields are optional. Unknown field is an error.
 | File | What is it |
 | --- | --- |
 | `eval.mjs`, `eval.mjs.map` | the entire JS project for the computation phase, together with the server part of Svelte, and the source map |
-| `site.json` | project framework: files, routes, the document of the pages, link to island styles and programs |
+| `site.json` | project framework: files, routes, the screens of SPAs, the document of the pages, link to island styles and programs |
 | `sources.json` | from which files the project is assembled, with each hash, together with `src/document.html`; frame format, version of Svelte and build revision: `shugo update` understands that the project needs to be reassembled |
 | `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
 | `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
-| `assets/` | collected island styles and browser modules; files of previous builds are not deleted so that the server that still shows their pages finds them |
+| `assets/` | collected styles, and the browser modules of islands and SPAs; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
 | `data.db` | the data database of a project with tables in `data/`: what the tables gave, with the journal of its changes |

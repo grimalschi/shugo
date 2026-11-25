@@ -35,7 +35,7 @@ The server reads the page records needed by each request.
 7. Resolve a snippet placeholder inside a shared block with the blocks supplied by its caller. The reference to the shared block identifies those blocks.
 8. At an island placeholder, write the stored HTML, hydration data, and browser module link. If a `request:` binding connects the island to search and the URL contains search parameters, read the index version in the same transaction. Query it with those parameters and render the island with its SSR program.
 9. Write any framework markup for the body, such as the development reload script, followed by the last shell fragment.
-10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link. [Page head](blocks.md#page-head)
+10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link, or for the document of an SPA the markup its route has. [Page head](blocks.md#page-head)
 11. Close the read transaction and return the connection to the pool.
 
 A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. The server sends that text directly.
@@ -54,6 +54,7 @@ The read pool has twice as many connections as CPU cores. Each connection has pr
 | Page URL with a trailing slash | 308 to the URL without the slash |
 | URL in `redirects` | 301 |
 | File from `public/` | The file |
+| Address of an SPA, or one below it | Its document, 200 where a screen fits and 404 where none does. A page, a redirect and a file come first. [SPAs](spas.md#requests) |
 | `/_assets/…` | A build asset with a permanent caching policy. The filename changes with the content. |
 | `/_islands/search/<search-id>?…` | JSON from `search(…)` using the published index. The build generates the search ID. |
 | Page with a request-bound search island and search query parameters | 200 with filtered HTML, `X-Robots-Tag: noindex`, and a `rel="canonical"` link to the URL without parameters |
@@ -100,6 +101,8 @@ The skeleton describes the site as data. An invalid skeleton or record can cause
 ### Export
 
 `shugo export` writes the site in the same layout as SvelteKit's prerendered pages. It writes `/about` to `about.html`, `/blog/2` to `blog/2.html`, `/` to `index.html`, and the fallback page to `404.html`. It includes files from `public/` and `_assets/` alongside them. Static hosts can serve `/about` from `about.html`. For nginx, use `try_files $uri $uri.html =404`. Module routes retain their file paths, so `/sitemap.xml` becomes `sitemap.xml` and `/api/jug.json` becomes `api/jug.json`. Export derives the output name from the route number stored with each record.
+
+Export copies each SPA document to its fixed screen paths. When the host serves the exported `404.html` as its fallback, that page can open the SPA at a parameterized path. [SPA export](spas.md#export)
 
 Export resumes from the previous run. Its `.shugo-export.json` manifest records the store and version exported, copied files with their source size and modification time, and the module-generated files in `files`. On the next export from the same store, it does the following.
 

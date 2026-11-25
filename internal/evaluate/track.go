@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/grimalschi/shugo/internal/data"
-	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
 	"slices"
 	"strconv"
@@ -437,30 +436,4 @@ func (k *keeper) route(index int, text []byte) error {
 		return err
 	}
 	return k.update.PutRoute(index, reads)
-}
-
-// fits tells whether an address can be of a page of the route. The address
-// of a file that a module gives ends with its extension, after a name.
-func fits(route *skeleton.Route, path string) bool {
-	if route.Extension != "" {
-		var named bool
-		if path, named = strings.CutSuffix(path, route.Extension); !named || strings.HasSuffix(path, "/") {
-			return false
-		}
-	}
-	var parts []string
-	if path != "/" {
-		parts = strings.Split(path[1:], "/")
-	}
-	for at, segment := range route.Segments {
-		switch {
-		case segment.Rest != "":
-			// The rest takes what the segments after it leave, be it nothing.
-			return len(parts) >= len(route.Segments)-at-1
-		case len(parts) == 0 || (segment.Text != "" && segment.Text != parts[0]):
-			return false
-		}
-		parts = parts[1:]
-	}
-	return len(parts) == 0
 }

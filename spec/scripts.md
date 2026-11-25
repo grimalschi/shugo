@@ -1,6 +1,6 @@
 # Scripts on a page
 
-Browser code can run in a script embedded in the HTML or in a Svelte island.
+Browser code can run in a script embedded in the HTML or in a Svelte island. A whole page or section that lives in the browser is an [SPA](spas.md).
 
 ## Decisions
 
@@ -84,6 +84,7 @@ The build enforces these rules.
 - An island's wrapper needs a place in the document body. An island inside `<svelte:head>`, `<svg>`, `<select>`, `<option>`, `<optgroup>`, `<textarea>`, or `<template>` is an error.
 - Render the island with its own tag, such as `<Catalog />`. The build rejects `<svelte:component this={Catalog}>` for an island.
 - Put head markup in the page. `<svelte:head>` inside an island reports an error during page computation.
+- Read browser globals such as `window` or `localStorage` in `onMount` or `$effect`. If an island references a browser global during server rendering, Shugo reports how to move that access into the browser.
 
 ### Table search
 

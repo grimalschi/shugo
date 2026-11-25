@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; margin: 0; }
+.admin { display: grid; gap: 2rem; grid-template-columns: 12rem 1fr; padding: 1rem; }
+.admin nav { display: grid; gap: .5rem; align-content: start; }
+.admin [aria-current] { font-weight: bold; }

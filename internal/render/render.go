@@ -52,7 +52,7 @@ func PageWithIslands(dst []byte, site *skeleton.Site, route int, rec *record.Rec
 	if route < 0 || route >= len(site.Routes) {
 		return dst, fmt.Errorf("the page is of route %d, which the site does not have", route)
 	}
-	r := renderer{site: site, src: src, out: dst, start: len(dst), replace: replace}
+	r := renderer{site: site, route: route, src: src, out: dst, start: len(dst), replace: replace}
 	if site.FileRoute(route) {
 		if err := r.show(rec, rec.Top, nil); err != nil {
 			return dst, err
@@ -92,6 +92,7 @@ func Check(site *skeleton.Site, b *record.Block) error {
 
 type renderer struct {
 	site  *skeleton.Site
+	route int
 	src   Source
 	out   []byte
 	start int
@@ -222,7 +223,11 @@ func (r *renderer) putHead() error {
 		}
 	}
 	r.out = append(r.out, r.title...)
-	r.out = append(r.out, r.site.Mounts["head"]...)
+	if spa := r.site.Routes[r.route].Spa; spa != nil {
+		r.out = append(r.out, spa.Head...)
+	} else {
+		r.out = append(r.out, r.site.Mounts["head"]...)
+	}
 	if len(r.out)-r.start > maxOutput {
 		return errors.New("the page is too large")
 	}

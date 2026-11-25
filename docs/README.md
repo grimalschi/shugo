@@ -14,6 +14,7 @@ Each document can cover accepted decisions, implemented behavior awaiting approv
 | [Runtime](runtime.md) | Serving pages from the store, exporting files, and development mode |
 | [Shugo and Svelte](svelte.md) | Where their template behavior differs and how the Svelte fixture suite checks it |
 | [Svelte islands](islands.md) | Island delivery, request-time SSR in Go, table search, and the approaches tested |
+| [SPAs](spas.md) | How a section that lives in the browser is compiled, answered, shown and exported |
 
 The [internals example](../examples/inside/README.md) shows the intermediate formats for a small shop.
 

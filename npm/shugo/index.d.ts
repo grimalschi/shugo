@@ -82,15 +82,19 @@ export function paginate(total: number, options?: { pageSize?: number; params?: 
  */
 export function paginate<T>(list: Query<T> | T[], options?: { pageSize?: number }): Paged<T>;
 
-/** The page being computed, as page of $app/state is in SvelteKit. */
+/**
+ * The page being computed, as page of $app/state is in SvelteKit. In an SPA,
+ * x.spa/ or x.spa.svelte, it is the screen that is shown, and follows the
+ * address; query, paginate and search are not there.
+ */
 export const page: {
-  /** The full address of the page, on the site of shugo.json. */
+  /** The full address of the page, on the site of shugo.json; in an SPA that of the browser. */
   readonly url: URL;
   /** The parameters of the address, as text: { slug: "jug" } for /products/[slug]. */
   readonly params: Record<string, string>;
   /** The route: { id: "/products/[slug]" }. */
   readonly route: { readonly id: string };
-  /** 200, and 404 for the page 404.svelte. */
+  /** 200, and 404 for the page 404.svelte, or where no screen of an SPA fits. */
   readonly status: number;
 };
 

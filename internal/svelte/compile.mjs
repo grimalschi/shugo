@@ -16,6 +16,9 @@
 //                                   with runes when module is set too: its
 //                                   code for the browser and for the server;
 //                                   with library, one of a package of npm
+//   { path, source, browser }       a component of an SPA, or a module with
+//                                   runes when module is set too: its code
+//                                   for the browser, which alone runs it
 //   { path, source, lower }         the server code of an island bound to a
 //                                   request: the program Go builds its HTML
 //                                   by, see island-program.mjs
@@ -55,7 +58,7 @@ function compileTemplate(path, input) {
     return { errors: [problem(source, error.position[0], told(source, error))] };
   }
   const look = new Look(source, result.ast);
-  if (look.errors.length > 0) return { errors: look.errors };
+  if (look.errors.length > 0) return { errors: [...look.errors, ...look.islandErrors].sort((a, b) => a.line - b.line || a.column - b.column) };
   return {
     code: result.js.code,
     map: JSON.stringify(result.js.map),
@@ -64,6 +67,7 @@ function compileTemplate(path, input) {
       .filter((w) => !staticPages.has(w.code) && !look.quiet.has(w.position?.[0]))
       .map((w) => problem(source, w.position?.[0] ?? 0, w.message)),
     browserOnly: look.browser(result.ast),
+    islandErrors: look.islandErrors,
     facts: look.facts,
   };
 }
@@ -142,6 +146,34 @@ function compileIsland(path, source, module, library) {
   };
 }
 
+// compileBrowser compiles a component of an SPA, or a module with runes, for
+// the browser, with the same options as a template: no server runs it. What
+// Shugo needs to know of it, and its own mistakes, are read of it as of a
+// template. A file of a package of npm, library, is compiled as
+// compileLibrary has it.
+function compileBrowser(path, input, module, library) {
+  const source = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  let result;
+  try {
+    result = module
+      ? svelte.compileModule(source, { filename: path, generate: 'client' })
+      : svelte.compile(source, { filename: path, generate: 'client', css: 'external', modernAst: true, discloseVersion: false, ...(library ? {} : { runes: true }) });
+  } catch (error) {
+    if (!Array.isArray(error?.position)) throw error;
+    return { errors: [problem(source, error.position[0], told(source, error, inBrowser))] };
+  }
+  const look = module || library ? null : new Look(source, result.ast, true);
+  if (look?.errors.length > 0) return { errors: look.errors };
+  return {
+    code: result.js.code,
+    map: JSON.stringify(result.js.map),
+    css: result.css?.code ?? '',
+    warnings: library ? [] : result.warnings.map((w) => problem(source, w.position?.[0] ?? 0, w.message)),
+    renders: look?.facts.renders ?? false,
+    paths: look?.paths ?? null,
+  };
+}
+
 // lower makes the program of an island bound to a request from its server
 // code. A mistake is told at its place in that code.
 function lower(code) {
@@ -156,17 +188,26 @@ function lower(code) {
 
 // told is what Shugo says of a mistake: the message of Svelte, or one that
 // tells better what to write.
-function told(source, error) {
+function told(source, error, said = messages) {
   if (error.code === 'js_parse_error' && /^<[a-zA-Z]/.test(source.slice(error.position[0]))) {
     return 'markup cannot stand inside {…}: show it under a condition with {#if …}…{/if}, and repeat it with {#each … as …}…{/each}';
   }
-  return messages[error.code] ?? error.message;
+  return said[error.code] ?? error.message;
 }
 
 // What Shugo says in place of Svelte, for a mistake it explains better.
 const messages = {
   experimental_async: 'a page is computed without waiting: its data comes from query of the module shugo, which answers at once, so there is nothing to wait for. What takes time and needs doing once, such as making a highlighter, can be awaited at the top of <script module> or of a module in src/lib/ and used here',
 };
+
+// The same of the files of an SPA, which live in the browser.
+const inBrowser = {
+  experimental_async: 'a screen does not wait in its script: keep the promise, const product = fetch(…).then((response) => response.json()), and wait for it in the markup, {#await product then product}…{/await}',
+};
+
+// What a file of an SPA cannot take from the module shugo, and why.
+const noDatabase = 'the data database of the site is not in the browser, where an SPA lives: take the data from an API with fetch';
+const notInBrowser = new Map([['query', `query reads the data database: ${noDatabase}`], ['search', `search reads the data database: ${noDatabase}`], ['paginate', 'paginate cuts lists of the data database into pages made ahead: in an SPA the number of the page comes from the address, page.url.searchParams.get("page"), and the part of the list from an API']]);
 
 // The warnings of Svelte about what changes in a browser: a page of a
 // static site is rendered once, and nothing on it changes. An island is
@@ -368,10 +409,16 @@ const contextFunctions = new Set(['getContext', 'setContext', 'hasContext', 'get
 //   paths    its <script module> exports getStaticPaths
 //   islands  the islands it imports: [{ source, request }], request when a
 //            tag binds a prop of the island to the data of a request
+//
+// A file of an SPA, spa, lives in the browser: an island in it is a component
+// like any other, and paths is where it lists pages, which an SPA does not.
 class Look {
-  constructor(source, ast) {
+  constructor(source, ast, spa = false) {
     this.source = source;
+    this.spa = spa;
+    this.paths = null;
     this.errors = [];
+    this.islandErrors = []; // what an island on a page cannot be given
     this.quiet = new Set(); // where a warning of Svelte is answered by Shugo
     this.facts = { page: false, context: false, id: false, select: false, renders: false, paths: false, islands: [] };
     this.islands = new Map(); // the name an island is imported under → { source, request }
@@ -395,6 +442,10 @@ class Look {
 
   error(at, message) {
     this.errors.push(problem(this.source, at, message));
+  }
+
+  islandError(at, message) {
+    this.islandErrors.push(problem(this.source, at, message));
   }
 
   // browser has the rules of browserOnly look at every node of the scripts
@@ -462,8 +513,12 @@ class Look {
           break;
         case 'ExportNamedDeclaration':
           if (node.source?.value === 'shugo' && node.specifiers.some((s) => ['page', 'paginate'].includes(s.local.name))) this.facts.page = true;
+          if (module && !this.spa && exportsName(node, 'ssr')) {
+            this.error(node.start, 'ssr is an option of SvelteKit: a page that lives in the browser alone is an SPA, and its name says so, login.spa.svelte; so does the name of a folder of such pages, admin.spa/');
+          }
           if (exportsName(node, 'getStaticPaths')) {
-            if (module) this.facts.paths = true;
+            this.paths ??= problem(this.source, node.start, '');
+            if (this.spa || module) this.facts.paths = true;
             else this.error(node.start, 'getStaticPaths goes into <script module>, which runs once for the file: <script module> export function getStaticPaths() { … } </script>');
           }
           break;
@@ -505,9 +560,10 @@ class Look {
       if (from === 'shugo' && (name === 'page' || name === 'paginate' || name === '*')) this.facts.page = true;
       if (from === 'svelte' && (contextFunctions.has(name) || name === '*')) this.facts.context = true;
       if (from === 'svelte' && name !== 'default') this.svelteImports.set(s.local.name, name);
-      if (!from.endsWith('.island.svelte')) continue;
+      if (this.spa && from === 'shugo' && notInBrowser.has(name)) this.error(s.start, notInBrowser.get(name));
+      if (this.spa || !from.endsWith('.island.svelte')) continue;
       if (name === 'default') this.islands.set(s.local.name, { source: from, request: false });
-      else this.error(s.start, `import an island as a default component: import ${s.local.name} from "${from}"`);
+      else this.islandError(s.start, `import an island as a default component: import ${s.local.name} from "${from}"`);
     }
   }
 
@@ -543,7 +599,7 @@ class Look {
         break;
       case 'SvelteComponent':
         if (node.expression.type === 'Identifier' && this.islands.has(node.expression.name)) {
-          this.error(node.start, `a Svelte island is rendered by its imported tag: <${node.expression.name} />`);
+          this.islandError(node.start, `a Svelte island is rendered by its imported tag: <${node.expression.name} />`);
         }
         break;
       case 'Component': {
@@ -564,7 +620,8 @@ class Look {
     for (const a of node.attributes) {
       if (a.type === 'Attribute' && a.name.startsWith('request:')) {
         this.quiet.add(a.start);
-        this.error(a.start, `${a.name} binds a prop on an .island.svelte component to the data of a request, and <${node.name}> is not one`);
+        if (this.spa) this.error(a.start, `${a.name} has the server render an island with the search of the address, and an SPA lives in the browser alone: take the data from an API with fetch`);
+        else this.error(a.start, `${a.name} binds a prop on an .island.svelte component to the data of a request, and <${node.name}> is not one`);
       }
     }
   }
@@ -573,16 +630,16 @@ class Look {
   // bind some of them to the data of a request with request:name={…}.
   island(node, island, inside) {
     const place = ['svelte:head', 'svg', 'select', 'option', 'optgroup', 'textarea', 'template'].find((name) => inside.includes(name));
-    if (place) this.error(node.start, `the Svelte island <${node.name}> needs a place for its wrapper in the HTML body, and stands inside <${place}>`);
+    if (place) this.islandError(node.start, `the Svelte island <${node.name}> needs a place for its wrapper in the HTML body, and stands inside <${place}>`);
     if (node.fragment.nodes.some((n) => n.type !== 'Text' || n.data.trim() !== '')) {
-      this.error(node.start, `the Svelte island <${node.name}> takes JSON props; its tag cannot pass children or snippets`);
+      this.islandError(node.start, `the Svelte island <${node.name}> takes JSON props; its tag cannot pass children or snippets`);
     }
     const plain = new Set();
     const bound = [];
     for (const a of node.attributes) {
       if (a.type === 'SpreadAttribute') continue;
       if (a.type !== 'Attribute') {
-        this.error(a.start, `pass a JSON prop to the Svelte island <${node.name}>; directives belong inside its .island.svelte file`);
+        this.islandError(a.start, `pass a JSON prop to the Svelte island <${node.name}>; directives belong inside its .island.svelte file`);
         continue;
       }
       if (!a.name.startsWith('request:')) {
@@ -592,14 +649,14 @@ class Look {
       this.quiet.add(a.start);
       const name = a.name.slice('request:'.length);
       if (a.value === true || Array.isArray(a.value)) {
-        this.error(a.start, `${a.name} needs one source expression, as in ${a.name}={search("products", options)}`);
+        this.islandError(a.start, `${a.name} needs one source expression, as in ${a.name}={search("products", options)}`);
         continue;
       }
       bound.push({ name, at: a.start });
       island.request = true;
     }
     for (const { name, at } of bound) {
-      if (plain.has(name)) this.error(at, `prop ${name} already gets its value from request:${name}`);
+      if (plain.has(name)) this.islandError(at, `prop ${name} already gets its value from request:${name}`);
     }
   }
 }
@@ -632,8 +689,9 @@ function walk(node, visit, parent = null) {
 const reply = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 reply({ ready: true });
 for await (const line of createInterface({ input: process.stdin })) {
-  const { path, source, module, island, library, lower: program } = JSON.parse(line);
+  const { path, source, module, island, browser, library, lower: program } = JSON.parse(line);
   if (program) reply(lower(source));
+  else if (browser) reply(compileBrowser(path, source, module, library));
   else if (island) reply(compileIsland(path, source, module, library));
   else if (library) reply(compileLibrary(path, source));
   else reply(module ? compileModule(path, source) : compileTemplate(path, source));
