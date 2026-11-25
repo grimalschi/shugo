@@ -3,15 +3,28 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mime"
 	"sync"
+	"time"
 
 	"github.com/grimalschi/shugo/internal/record"
 	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
+)
+
+// What one request may take. An ordinary page takes a few dozen steps and a
+// few kilobytes of the store; a page that lists twenty thousand products takes
+// all the steps there are.
+const (
+	// MaxRead is how many bytes of the store a request may read, and so the
+	// longest record a server shows.
+	MaxRead  = 16 << 20
+	maxSteps = 100_000
+	maxTime  = 2 * time.Second
 )
 
 // Pages builds the pages of a site from its store.
@@ -31,6 +44,7 @@ type Pages struct {
 
 	mu    sync.Mutex
 	build string
+	of    any // what the skeleton was read from
 	site  *skeleton.Site
 }
 
@@ -61,7 +75,7 @@ func (p *Pages) skeleton(v *store.View) (*skeleton.Site, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.site != nil && p.build == build {
+	if p.site != nil && p.build == build && p.of == v.Of() {
 		return p.site, nil
 	}
 	_, data, err := v.Build()
@@ -78,13 +92,14 @@ func (p *Pages) skeleton(v *store.View) (*skeleton.Site, error) {
 		}
 		site.Mounts[name] += markup
 	}
-	p.build, p.site = build, site
+	p.build, p.of, p.site = build, v.Of(), site
 	return site, nil
 }
 
 // source gives the renderer the shared blocks a page shows, read from the
 // same state of the store as the page. A block shown twice is read once.
 type source struct {
+	budget *render.Budget
 	view   *store.View
 	shared map[int64]*record.Record
 }
@@ -100,7 +115,7 @@ func (s *source) Shared(id int64) (*record.Record, error) {
 	if !found {
 		return nil, fmt.Errorf("there is no shared block %d", id)
 	}
-	rec, err := record.Decode(data)
+	rec, err := decode(s.budget, data)
 	if err != nil {
 		return nil, fmt.Errorf("shared block %d: %w", id, err)
 	}
@@ -126,16 +141,19 @@ type Page struct {
 	Site *skeleton.Site
 }
 
-// Render appends the page at path to dst.
+// Render appends the page at path to dst, as for a request.
 func (p *Pages) Render(dst []byte, path string) (Page, error) {
-	return p.render(dst, path, nil)
+	return p.render(context.Background(), dst, path, nil)
 }
 
-// render is Render for a request that may give islands of the page other
-// input: replace gives it to them.
-func (p *Pages) render(dst []byte, path string, replace replaceIsland) (Page, error) {
-	page := Page{Body: dst}
+// render is Render for a request that ends with ctx, and that may give islands
+// of the page other input: what forRequest makes gives it to them.
+func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest func() replaceIsland) (Page, error) {
+	var page Page
 	err := p.store.View(func(v *store.View) error {
+		// The store may be read again, and nothing is left then of the time before.
+		page = Page{Body: dst}
+		budget := render.NewBudget(ctx, maxSteps, MaxRead)
 		site, err := p.skeleton(v)
 		if err != nil {
 			return err
@@ -146,10 +164,11 @@ func (p *Pages) render(dst []byte, path string, replace replaceIsland) (Page, er
 			return err
 		}
 		var update func(*render.Island) error
-		if replace != nil {
-			update = func(island *render.Island) error { return replace(v, site, island) }
+		if forRequest != nil {
+			replace := forRequest()
+			update = func(island *render.Island) error { return replace(budget, v, site, island) }
 		}
-		body, err := buildWithIslands(dst, site, route, data, &source{view: v}, update)
+		body, err := buildWithIslands(budget, dst, site, route, data, &source{budget: budget, view: v}, update)
 		if err != nil {
 			return fmt.Errorf("page %s: %w", path, err)
 		}
@@ -161,17 +180,36 @@ func (p *Pages) render(dst []byte, path string, replace replaceIsland) (Page, er
 
 // build builds a page of a route from its record.
 func build(dst []byte, site *skeleton.Site, route int, data []byte, src *source) ([]byte, error) {
-	return buildWithIslands(dst, site, route, data, src, nil)
+	return buildWithIslands(nil, dst, site, route, data, src, nil)
 }
 
-// buildWithIslands is build for a request that may give islands of the
-// page other input.
-func buildWithIslands(dst []byte, site *skeleton.Site, route int, data []byte, src *source, replace func(*render.Island) error) ([]byte, error) {
-	rec, err := record.Decode(data)
+// buildWithIslands is build within the budget of a request, which may give
+// islands of the page other input.
+func buildWithIslands(budget *render.Budget, dst []byte, site *skeleton.Site, route int, data []byte, src *source, replace func(*render.Island) error) ([]byte, error) {
+	rec, err := decode(budget, data)
 	if err != nil {
 		return dst, err
 	}
-	return render.PageWithIslands(dst, site, route, rec, src, replace)
+	return render.PageWithIslands(budget, dst, site, route, rec, src, replace)
+}
+
+// decode reads a record. Its parts count as steps before there is room made
+// for them.
+func decode(budget *render.Budget, data []byte) (*record.Record, error) {
+	if budget == nil {
+		return record.Decode(data)
+	}
+	if err := budget.Read(len(data)); err != nil {
+		return nil, err
+	}
+	rec, parts, err := record.DecodeWithin(data, budget.Left())
+	if errors.Is(err, record.ErrTooLarge) {
+		return nil, render.ErrTooMuch
+	}
+	if err != nil {
+		return nil, err
+	}
+	return rec, budget.Step(parts)
 }
 
 // mediaType tells what a page of a route is: HTML, or for a module the

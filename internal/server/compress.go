@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"hash/crc64"
+	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/grimalschi/shugo/internal/onlyread"
 )
 
 // Pages and text files go out compressed to a browser that takes gzip: an
@@ -113,19 +115,24 @@ func write(w http.ResponseWriter, r *http.Request, status int, body []byte) {
 	}
 }
 
-// serveFile sends a file of a folder. A text file goes compressed to a
-// browser that takes gzip; everything else, and ranges, http.ServeFile
-// answers.
-func serveFile(w http.ResponseWriter, r *http.Request, name string, info os.FileInfo) {
-	if !compressible[strings.ToLower(filepath.Ext(name))] || info.Size() < compressFrom || info.Size() > 8<<20 ||
-		!acceptsGzip(r) || r.Header.Get("Range") != "" {
-		w.Header().Add("Vary", "Accept-Encoding")
-		http.ServeFile(w, r, name)
+// serveFile sends a file. A text file goes compressed to a browser that takes
+// gzip; everything else, and ranges, is sent as it is, as http.ServeFile does.
+func serveFile(w http.ResponseWriter, r *http.Request, file *onlyread.File) {
+	name, size, changed := file.Info.Name(), file.Info.Size(), file.Info.ModTime()
+	if strings.HasSuffix(r.URL.Path, "/index.html") {
+		http.Redirect(w, r, "./", http.StatusMovedPermanently)
 		return
 	}
-	data, err := os.ReadFile(name)
+	if !compressible[strings.ToLower(filepath.Ext(name))] || size < compressFrom || size > 8<<20 ||
+		!acceptsGzip(r) || r.Header.Get("Range") != "" {
+		w.Header().Add("Vary", "Accept-Encoding")
+		http.ServeContent(w, r, name, changed, file.File)
+		return
+	}
+	// A file that grows meanwhile is read as long as it was.
+	data, err := io.ReadAll(io.LimitReader(file, size))
 	if err != nil {
-		http.ServeFile(w, r, name)
+		http.Error(w, "500 the file could not be read", http.StatusInternalServerError)
 		return
 	}
 	packed := gzipped(data)
@@ -133,5 +140,5 @@ func serveFile(w http.ResponseWriter, r *http.Request, name string, info os.File
 	header := w.Header()
 	header.Add("Vary", "Accept-Encoding")
 	header.Set("Content-Encoding", "gzip")
-	http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(packed.Bytes()))
+	http.ServeContent(w, r, name, changed, bytes.NewReader(packed.Bytes()))
 }

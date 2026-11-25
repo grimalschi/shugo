@@ -2,7 +2,7 @@
 
 ## Development commands
 
-On the shared Linux development host, run Shugo builds and exports, `go test`, browser tests, and other memory-intensive commands in a dedicated `systemd` user scope. Limit each scope, including every child process, to 4 GiB of memory and zero swap. For a one-off command, set a timeout with a kill grace period.
+On the shared Linux development host, run Shugo builds and exports, `go test`, browser tests, and other memory-intensive commands in a dedicated `systemd` user scope. Limit each scope, including every child process, to 4 GiB of memory and zero swap. For a one-off command, set a timeout with a 15-second kill grace period.
 
 ```sh
 systemd-run --user --scope \

@@ -10,12 +10,18 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/landlock-lsm/go-landlock/landlock"
+	landlocksys "github.com/landlock-lsm/go-landlock/landlock/syscall"
 
 	"github.com/grimalschi/shugo/internal/adapter"
 	"github.com/grimalschi/shugo/internal/compile"
@@ -62,6 +68,7 @@ The folder is the project; without it, the current one. Options:
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
+  -sandbox       with serve: restrict filesystem access with Linux Landlock
   -out FOLDER    where export writes (default _build/dist in the project)
 `
 
@@ -72,7 +79,7 @@ const Store = "store.db"
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
 	"update": {"json", "check", "runtime", "since", "table", "allow-removal"},
-	"serve":  {"addr"},
+	"serve":  {"addr", "sandbox"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
 	"status": {"json", "pages", "runtime"},
@@ -107,6 +114,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	flags.BoolVar(&c.json, "json", false, "")
 	flags.BoolVar(&c.check, "check", false, "")
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
+	flags.BoolVar(&c.sandbox, "sandbox", false, "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
 	pages := flags.String("pages", "", "")
@@ -155,8 +163,12 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		fmt.Fprintf(stderr, "shugo %s does not take %s\n", arguments[0], strings.Join(stray, ", "))
 		return 2
 	}
+	open := project.Open
+	if arguments[0] == "serve" {
+		open = project.Shown
+	}
 	var err error
-	if c.project, err = project.Open(dir); err == nil {
+	if c.project, err = open(dir); err == nil {
 		if c.runtime != "" {
 			c.project.Config.Runtime = c.runtime
 		}
@@ -179,6 +191,7 @@ type command struct {
 	json, check    bool
 	pages          *string // with status: what the addresses of the pages to list contain
 	addr, out      string
+	sandbox        bool
 	runtime        string
 	// quiet keeps the warnings of an update from being printed: status
 	// tells them in its answer.
@@ -463,19 +476,26 @@ func summary(verb string, r *evaluate.Report) string {
 	return out.String()
 }
 
-// serve shows the site that the store holds.
+// serve shows the site that the store holds. It takes nothing of the project but
+// what is in its folders _build/ and public/.
 func (c *command) serve() error {
-	st, err := c.open()
-	if err != nil {
-		return err
+	if c.sandbox {
+		if err := c.enterSandbox(); err != nil {
+			return fmt.Errorf("serve -sandbox: %w", err)
+		}
 	}
+	st := store.OpenShown(c.project.Root, path.Join(project.Output, Store))
 	defer st.Close()
+	st.Limit(server.MaxRead)
 	pages := server.NewPages(st)
-	if err := pages.Ready(); err != nil {
+	if err := pages.Ready(); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("there is no site to show yet: run `shugo build` first")
+	} else if err != nil {
 		return err
 	}
 	s := &server.Server{Pages: pages}
 	defer c.equip(s)()
+	s.Search = server.NewShownSearch(c.project.Root, project.Output)
 	listener, err := c.listen()
 	if err != nil {
 		return err
@@ -483,12 +503,25 @@ func (c *command) serve() error {
 	return http.Serve(listener, s)
 }
 
+// enterSandbox prepares host settings and restricts the serving process before
+// any of the site's output is opened.
+func (c *command) enterSandbox() error {
+	address, err := net.ResolveTCPAddr("tcp", c.addr)
+	if err != nil {
+		return err
+	}
+	c.addr = address.String()
+	// The first lookup loads the MIME tables from the system.
+	mime.TypeByExtension(".html")
+	read := landlock.PathAccess(landlocksys.AccessFSReadFile|landlocksys.AccessFSReadDir, c.project.Root)
+	return landlock.V3.RestrictPaths(read)
+}
+
 // equip gives a server the files and the searches of the project, and
 // returns what lets them go.
 func (c *command) equip(s *server.Server) func() {
 	s.Search = server.NewSearch(c.project.Path(project.Output))
-	s.Public = c.project.Path(project.Public)
-	s.Assets = c.project.Path(project.Output, compile.Assets)
+	s.Root = c.project.Root
 	s.Failed = func(err error) { fmt.Fprintln(c.stderr, "error:", err) }
 	return func() { s.Search.Close() }
 }

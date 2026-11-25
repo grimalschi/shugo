@@ -32,7 +32,7 @@ const (
 // page in its layouts, inside the shell of the site. A module gives a file
 // of its own type, written as it is.
 func Page(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source) ([]byte, error) {
-	return PageWithIslands(dst, site, route, rec, src, nil)
+	return PageWithIslands(nil, dst, site, route, rec, src, nil)
 }
 
 // Island holds the SSR output and inputs for hydrating one component.
@@ -45,14 +45,14 @@ type Island struct {
 	Request map[string]string `json:"request,omitempty"` // prop name to data source
 }
 
-// PageWithIslands is Page for a request that can change the input of an
-// island: replace gives such an island its markup for the request before it
-// is written. Export and ordinary requests use the stored output.
-func PageWithIslands(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error) ([]byte, error) {
+// PageWithIslands is Page within a budget, for a request that can change the
+// input of an island: replace gives such an island its markup for the request
+// before it is written. Export and ordinary requests use the stored output.
+func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error) ([]byte, error) {
 	if route < 0 || route >= len(site.Routes) {
 		return dst, fmt.Errorf("the page is of route %d, which the site does not have", route)
 	}
-	r := renderer{site: site, route: route, src: src, out: dst, start: len(dst), replace: replace}
+	r := renderer{budget: budget, site: site, route: route, src: src, out: dst, start: len(dst), replace: replace}
 	if site.FileRoute(route) {
 		if err := r.show(rec, rec.Top, nil); err != nil {
 			return dst, err
@@ -91,12 +91,13 @@ func Check(site *skeleton.Site, b *record.Block) error {
 }
 
 type renderer struct {
-	site  *skeleton.Site
-	route int
-	src   Source
-	out   []byte
-	start int
-	depth int
+	budget *Budget
+	site   *skeleton.Site
+	route  int
+	src    Source
+	out    []byte
+	start  int
+	depth  int
 	// dry tells to check islands without showing anything.
 	dry bool
 	// head is what the blocks of the page give its <head>, in the order
@@ -165,9 +166,13 @@ func (r *renderer) show(rec *record.Record, at int, from *frame) error {
 	return r.fragment(rec, &b.Body, from)
 }
 
-// fragment writes HTML with holes, filling every hole.
+// fragment writes HTML with holes, filling every hole. A step for every text
+// counts all that is shown: a fragment of a record has one text at least.
 func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame) error {
 	for i, text := range f.Texts {
+		if err := r.budget.Step(1); err != nil {
+			return err
+		}
 		r.out = append(r.out, text...)
 		if len(r.out)-r.start > maxOutput {
 			return errors.New("the page is too large")
@@ -185,6 +190,9 @@ func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame)
 			if from == nil {
 				return fmt.Errorf("the snippet %s is shown where no place gave it", hole.Text)
 			}
+			if err := r.budget.Step(len(from.use.Snippets)); err != nil {
+				return err
+			}
 			for _, at := range from.use.Snippet(hole.Text) {
 				if err := r.show(from.rec, at, from.outer); err != nil {
 					return err
@@ -195,6 +203,9 @@ func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame)
 				return err
 			}
 		case record.Style:
+			if err := r.budget.through(len(hole.Text)); err != nil {
+				return err
+			}
 			if !r.injected[string(hole.Text)] {
 				if r.injected == nil {
 					r.injected = make(map[string]bool)
@@ -239,6 +250,9 @@ func (r *renderer) putHead() error {
 }
 
 func (r *renderer) island(value []byte) error {
+	if err := r.budget.through(len(value)); err != nil {
+		return err
+	}
 	var island Island
 	if err := json.Unmarshal(value, &island); err != nil {
 		return fmt.Errorf("invalid island record: %w", err)
@@ -252,7 +266,7 @@ func (r *renderer) island(value []byte) error {
 		// During evaluation, use the native Svelte render as the reference
 		// for the build-produced Go program before publishing the record.
 		if len(island.Request) > 0 {
-			body, err := IslandBody(r.site, island.ID, island.Props)
+			body, err := IslandBody(r.budget, r.site, island.ID, island.Props)
 			if err != nil {
 				return err
 			}

@@ -51,8 +51,7 @@ func serveSite(t testing.TB, s *site) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(&server.Server{
 		Pages:  s.pages,
-		Public: filepath.Join(s.root, project.Public),
-		Assets: filepath.Join(s.root, project.Output, compile.Assets),
+		Root:   s.root,
 		Failed: func(err error) { t.Error(err) },
 	})
 	t.Cleanup(ts.Close)

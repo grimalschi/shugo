@@ -43,7 +43,7 @@ func (s *Server) writeSearch(w http.ResponseWriter, r *http.Request, result any,
 	w.Write(data)
 }
 
-type replaceIsland func(*store.View, *skeleton.Site, *render.Island) error
+type replaceIsland func(*render.Budget, *store.View, *skeleton.Site, *render.Island) error
 
 func (s *Server) forRequest(ctx context.Context, target *url.URL, rendered *bool) replaceIsland {
 	var query url.Values
@@ -51,7 +51,8 @@ func (s *Server) forRequest(ctx context.Context, target *url.URL, rendered *bool
 		query = target.Query()
 	}
 	results := map[string]json.RawMessage{}
-	return func(v *store.View, site *skeleton.Site, island *render.Island) error {
+	*rendered = false
+	return func(budget *render.Budget, v *store.View, site *skeleton.Site, island *render.Island) error {
 		if len(target.RawQuery) > maxSearchQuery {
 			return errSearchTooLong
 		}
@@ -83,7 +84,7 @@ func (s *Server) forRequest(ctx context.Context, target *url.URL, rendered *bool
 		if err != nil {
 			return err
 		}
-		body, err := render.IslandBody(site, island.ID, encoded)
+		body, err := render.IslandBody(budget, site, island.ID, encoded)
 		if err != nil {
 			return err
 		}

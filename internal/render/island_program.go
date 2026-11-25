@@ -9,17 +9,20 @@ import (
 	"github.com/grimalschi/shugo/internal/skeleton"
 )
 
-// IslandBody walks a precompiled markup program with the same JSON props the
-// browser will hydrate with. Only the root of a Svelte SSR render has the
+// IslandBody walks a precompiled markup program, within a budget, with the
+// same JSON props the browser will hydrate with. Only the root of a Svelte SSR render has the
 // outer markers; the emitter has already supplied those inside the template.
-func IslandBody(site *skeleton.Site, name string, props json.RawMessage) (string, error) {
+func IslandBody(budget *Budget, site *skeleton.Site, name string, props json.RawMessage) (string, error) {
+	if err := budget.through(len(props)); err != nil {
+		return "", err
+	}
 	var root map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(props))
 	decoder.UseNumber()
 	if err := decoder.Decode(&root); err != nil {
 		return "", fmt.Errorf("island %s props: %w", name, err)
 	}
-	r := renderer{site: site, out: []byte("<!--[-->")}
+	r := renderer{budget: budget, site: site, out: []byte("<!--[-->")}
 	if err := r.islandComponent(name, root, 0); err != nil {
 		return "", err
 	}
@@ -53,6 +56,9 @@ func (r *renderer) islandOps(ops []skeleton.IslandOp, scope map[string]any, dept
 }
 
 func (r *renderer) islandOp(op skeleton.IslandOp, scope map[string]any, depth int) error {
+	if err := r.budget.through(len(op.Text)); err != nil {
+		return err
+	}
 	switch op.Kind {
 	case "literal":
 		r.out = append(r.out, op.Text...)
@@ -60,7 +66,7 @@ func (r *renderer) islandOp(op skeleton.IslandOp, scope map[string]any, depth in
 	case "component":
 		props := make(map[string]any, len(op.Props))
 		for name, binding := range op.Props {
-			value, err := islandValue(&binding, scope)
+			value, err := r.islandValue(&binding, scope)
 			if err != nil {
 				return err
 			}
@@ -68,7 +74,7 @@ func (r *renderer) islandOp(op skeleton.IslandOp, scope map[string]any, depth in
 		}
 		return r.islandComponent(op.Text, props, depth+1)
 	}
-	value, err := islandValue(op.Value, scope)
+	value, err := r.islandValue(op.Value, scope)
 	if err != nil {
 		return err
 	}
@@ -109,6 +115,9 @@ func (r *renderer) islandOp(op skeleton.IslandOp, scope map[string]any, depth in
 		}
 		defer delete(scope, op.Text)
 		for _, item := range items {
+			if err := r.budget.Step(1); err != nil {
+				return err
+			}
 			scope[op.Text] = item
 			if err := r.islandOps(op.Body, scope, depth+1); err != nil {
 				return err
@@ -120,9 +129,12 @@ func (r *renderer) islandOp(op skeleton.IslandOp, scope map[string]any, depth in
 	return nil
 }
 
-func islandValue(binding *skeleton.IslandValue, scope map[string]any) (any, error) {
+func (r *renderer) islandValue(binding *skeleton.IslandValue, scope map[string]any) (any, error) {
 	if binding == nil {
 		return nil, errors.New("island operation is missing its input")
+	}
+	if err := r.budget.through(len(binding.Const) + weight*len(binding.Path)); err != nil {
+		return nil, err
 	}
 	if len(binding.Const) != 0 {
 		if len(binding.Path) != 0 {

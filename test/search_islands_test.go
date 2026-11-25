@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/grimalschi/shugo/internal/adapter"
-	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/server"
 )
@@ -86,7 +85,7 @@ func TestSearchIslands(t *testing.T) {
 	t.Cleanup(func() { extension.Close() })
 	ts := httptest.NewServer(&server.Server{
 		Pages: s.pages, Search: extension,
-		Assets: s.project().Path(project.Output, compile.Assets),
+		Root:   s.root,
 		Failed: func(err error) { t.Error(err) },
 	})
 	t.Cleanup(ts.Close)

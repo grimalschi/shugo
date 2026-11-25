@@ -11,7 +11,6 @@ The Go server assembles pages from records in the store.
 - The runtime always reads persisted output, regardless of when or how it was updated.
 - Several processes can use one store. One updates the records and others serve pages. Each page is assembled from a single snapshot.
 - The same runtime serves any project. It currently serves one project per process. On November 21, 2026, multi-project serving was deferred, with the design intended to accommodate it. Project selection on each request will be decided as part of that work.
-- The Go stages can run outside containers. Project JavaScript runs in the evaluation stage.
 - The original runtime escaped stored values as it inserted them. Since the November 22, 2026 adoption of Svelte, Svelte escapes HTML during rendering, as in SvelteKit. The runtime still validates each record's structure. [Record validation](#record-validation)
 - Development mode rebuilds when source files change and reloads the browser page. [Live Reload proposal](proposals/live-reload.md)
 - The November 20, 2026 decision requires the server to read only what the page needs from SQLite on each request. On November 21, this was confirmed even for a background-loaded cache of the full site. The design keeps per-project memory low for possible multi-project serving.
@@ -19,6 +18,9 @@ The Go server assembles pages from records in the store.
 - Since the November 21, 2026 decision, subsequent exports write only changes. A manually edited file in the export directory stays until its page changes. Paths follow SvelteKit's prerendered output, with `/about` at `about.html`, `/` at `index.html`, and the fallback page at `404.html`.
 - On November 22, 2026, compression and 304 responses for unchanged pages were approved.
 - `href`, `src`, and similar URL attributes are rendered as written. The November 22, 2026 decision removed the previous substitution for `javascript:` URLs.
+- On November 24, 2026, the author chose limits on what one request may take, inside the process of the server. Child processes that are killed may come later, as insurance against the process itself failing. [Limits of a request](#limits-of-a-request)
+- On November 25, 2026, the author decided that `serve` opens the file of the store only for reading, and nothing beside it. [How a store is read](#how-a-store-is-read)
+- On a host whose sites are not trusted, the code of a project runs in a sandbox and the server outside it, with rules of their own: [Runtime in a sandbox](runtime-sandbox.md).
 
 ## Current implementation, awaiting approval
 
@@ -94,9 +96,58 @@ The evaluation stage runs project code and writes records. Svelte escapes `&` an
 - The record decoder checks declared lengths. Before accepting a record, Go checks that its blocks form one tree and each has exactly one place in that tree. [Invalid records](storage.md#how-the-recording-can-not-come-together)
 - Before accepting a request-bound island, Go checks that its SSR program produces the same bytes as Svelte for the stored props. Go also escapes island props and the HTML substitutions it renders during a request.
 - An unknown placeholder type, a missing shared block, or a recursive reference to a shared block returns 500.
-- Shared blocks can nest up to 256 levels. The page limit is 64 MB.
+- Shared blocks can nest up to 256 levels. The page limit is 64 MB. What a request may take besides is in [Limits of a request](#limits-of-a-request).
 
 The skeleton describes the site as data. An invalid skeleton or record can cause invalid HTML or an error.
+
+### How a store is read
+
+`serve` reads `_build/store.db` where it lies. Of a project it takes what is in `_build/` and `public/` and nothing else; `shugo.json` is not read.
+
+- **Every file lies in the folder of the site.** Whoever starts `serve` gives the path of that folder, and everything below it is looked for from there whenever it is opened. A link that leads out of the folder is not followed, whether it stands for a file, for `public/`, for `_build/` or for a folder in them. A pipe and a folder are not opened. This holds for the store, the indices of searches, `public/` and `_build/assets/`, and for the last two in `dev` as well.
+- **Nothing beside the file.** SQLite opens no journal and none of the files that it keeps with a database, takes no lock, does not map the file into memory, and sorts in memory.
+- **An update is seen when it has ended.** An update puts everything into the file when it ends, so `update` needs no change. What an update that was killed had not put there is not seen.
+- **A file that is changing is not read.** It changes page after page, and what is read meanwhile is not one state. It is opened when it has not changed for 50 ms, and what is read counts if it has not changed since it was opened; otherwise it is read again, with nothing left of the time before. A site whose file keeps changing for two seconds answers 503.
+- **A replaced `_build/` folder is seen** after 50 ms at most. Ordinary `serve` also detects a replacement of the project directory. [Landlock](runtime-sandbox.md#landlock)
+- **The schema is checked before SQLite sees the file.** It is compared with the one Shugo makes, statement for statement, in the pages of the file that hold it, and SQLite reads those pages as they were checked whatever has become of them. A file of another version, a view, a trigger and a generated column are refused: SQLite runs what a schema says whenever a table is read, and parses it however long it is. A search index is checked likewise, but for the columns that differ from site to site.
+- **Values of more than 16 MB are not read into memory.**
+
+Measured on November 25, 2026, with 10,000 products, every request for another page, on one machine together with the load, against the server before:
+
+| | Before | With it |
+| --- | --- | --- |
+| One request at a time | 0.18–0.20 ms | 0.17–0.19 ms |
+| 64 connections, processor time of a request | 0.25–0.26 ms | 0.29–0.31 ms |
+| 64 connections, requests per second | 14,400–17,400 | 12,600–17,100 |
+| Memory after that | 336 MB, the mapped file among it | 93 MB |
+
+What it costs at full load is the cache of pages, which all connections of SQLite share behind one lock, and a map into memory goes around. 2,402,222 requests were made during 25 updates of the whole site and 10 of one price, in gVisor with both kinds of its file access: all were answered with 200, and the longest wait was 166 ms. The 13 updates that were looked for were seen at the first look after they had ended.
+
+### Limits of a request
+
+Records are data that the project made, and a record of the right form can ask for work without end: shared blocks that show one another twice on every level write nothing and double the work with each level. A request therefore has a budget, and gets 500 when it is spent.
+
+| What | At most | What counts |
+| --- | --- | --- |
+| Steps | 100,000 | Every block, hole and snippet of a record that is read; every text of a block that is shown; every operation of an island. Going through long texts and JSON counts as a step for every 256 bytes. |
+| Bytes of the store | 16 MB | The records of the page and of the shared blocks it shows. A longer value is not read into memory. |
+| Time | 2 s | From the start of the request, looked at between steps and during the queries of a search; it is over when the visitor leaves. A lookup of one record in the store is not cut short: that cost a tenth of the requests per second. |
+| A filter of a search | 10,000 values, 1 MB | The values there are to choose from. The same limit holds during an update, which fails with it. |
+| The hits of a search | 16 MB | The hits of one page of results, and one value of the index. |
+
+The pages of the examples take 145 steps at most. An export has none of these limits except those of a filter and of the hits.
+
+Measured on November 25, 2026, one request to a store of the right form, with the server held to 3 GB of memory:
+
+| What the store holds | Before | With the limits |
+| --- | --- | --- |
+| Shared blocks that show one another twice, 60 levels | no end in 12 s | 500 after 6 ms, 20 MB |
+| A shared block that shows itself in its head | the server died after 7 s | 500 after 10 ms, 27 MB |
+| A record of 57 MB, of ten million empty blocks | 200 after 1.7 s, 2.2 GB | 500 after 1 ms, 17 MB |
+| A filter of two million values | 500 after 7.7 s, 1.9 GB | 500 after 0.6 s, 27 MB |
+| An island that repeats nothing a thousand million times | no end in 12 s | 500 after 26 ms, 24 MB |
+
+Ordinary pages are answered as fast as before: 15,700–16,200 requests per second against 13,900–16,700, on one machine together with the load.
 
 ### Export
 

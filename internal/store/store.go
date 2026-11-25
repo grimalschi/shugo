@@ -23,8 +23,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/grimalschi/shugo/internal/record"
 )
@@ -61,18 +63,28 @@ type Store struct {
 	// start, so that two updates go one after the other and neither fails
 	// halfway for the other's sake.
 	read, write *sql.DB
-	// readers are connections of reading, each with its statements ready:
-	// a page is read with a few lookups by key, and preparing them anew for
-	// every read would cost more than the lookups.
-	readers chan *pooled
-	opened  chan struct{} // a token for every connection that may still be opened
+	// readers are the connections of reading that are free, each with its
+	// statements ready: a page is read with a few lookups by key, and preparing
+	// them anew for every read would cost more than the lookups. The one that
+	// was used last is taken first: it has in memory what is read most.
+	readers []*pooled
+	free    sync.Mutex
+	used    chan struct{} // as many as there may be, for those in use
 	writes  queries       // the statements of reading, for the connection of writing
+	longest int           // of the values that are read, in bytes; without it, whatever there is
+	shown   *shown        // set for a store that is only shown, instead of all the rest
 }
 
 // pooled is a connection of reading with its statements.
 type pooled struct {
 	conn *sql.Conn
 	queries
+}
+
+// close closes the statements of a connection before it. SQLite keeps a file
+// open as long as a statement of its is.
+func (p *pooled) close() error {
+	return errors.Join(p.meta.Close(), p.page.Close(), p.shared.Close(), p.conn.Close())
 }
 
 // queries are the statements that read one thing by its key: all that a
@@ -123,11 +135,7 @@ func Open(path string) (*Store, error) {
 		s.write.Close()
 		return nil, err
 	}
-	readers := 2 * runtime.GOMAXPROCS(0)
-	s.readers, s.opened = make(chan *pooled, readers), make(chan struct{}, readers)
-	for range readers {
-		s.opened <- struct{}{}
-	}
+	s.used = make(chan struct{}, readers())
 	return s, nil
 }
 
@@ -186,45 +194,89 @@ func lay(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// Limit makes reading a value of more bytes an error, before it is in memory.
+// It is for a store that is only read, and called before the first View.
+func (s *Store) Limit(bytes int) { s.longest = bytes }
+
 // Close closes the store.
 func (s *Store) Close() error {
-	var errs []error
-	for drained := false; !drained; {
-		select {
-		case p := <-s.readers:
-			errs = append(errs, p.conn.Close())
-		default:
-			drained = true
-		}
+	if s.shown != nil {
+		return s.shown.close()
 	}
-	return errors.Join(append(errs, s.read.Close(), s.write.Close())...)
+	return errors.Join(s.closeReaders(), s.write.Close())
 }
 
-// reading takes a connection of reading: a free one, a new one while there
-// may be more, or the next one that is let go.
+// closeReaders closes the connections of reading that are free.
+func (s *Store) closeReaders() error {
+	var errs []error
+	for p := s.idle(); p != nil; p = s.idle() {
+		errs = append(errs, p.close())
+	}
+	return errors.Join(append(errs, s.read.Close())...)
+}
+
+// readers is how many connections of reading there may be.
+func readers() int { return 2 * runtime.GOMAXPROCS(0) }
+
+// idle takes a connection of reading that is free, if there is one.
+func (s *Store) idle() *pooled {
+	s.free.Lock()
+	defer s.free.Unlock()
+	last := len(s.readers) - 1
+	if last < 0 {
+		return nil
+	}
+	p := s.readers[last]
+	s.readers = s.readers[:last]
+	return p
+}
+
+// reading takes a connection of reading: a free one, or a new one while there
+// may be more. It waits for one to be let go otherwise.
 func (s *Store) reading() (*pooled, error) {
-	select {
-	case p := <-s.readers:
+	s.used <- struct{}{}
+	if p := s.idle(); p != nil {
 		return p, nil
-	default:
 	}
-	select {
-	case p := <-s.readers:
-		return p, nil
-	case <-s.opened:
-		conn, err := s.read.Conn(context.Background())
-		if err != nil {
-			s.opened <- struct{}{}
-			return nil, err
-		}
-		q, err := prepare(conn)
-		if err != nil {
-			conn.Close()
-			s.opened <- struct{}{}
-			return nil, err
-		}
-		return &pooled{conn, q}, nil
+	p, err := s.connect()
+	if err != nil {
+		<-s.used
 	}
+	return p, err
+}
+
+// connect opens a connection of reading.
+func (s *Store) connect() (*pooled, error) {
+	conn, err := s.read.Conn(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	if s.longest > 0 {
+		_, err = sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, s.longest)
+	}
+	var q queries
+	if err == nil {
+		q, err = prepare(conn)
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return &pooled{conn, q}, nil
+}
+
+// letGo lets a connection of reading go, for others to take.
+func (s *Store) letGo(p *pooled) {
+	s.free.Lock()
+	s.readers = append(s.readers, p)
+	s.free.Unlock()
+	<-s.used
+}
+
+// discard closes a connection of reading that is in an unknown state.
+func (s *Store) discard(p *pooled) {
+	p.close()
+	<-s.used
 }
 
 // Names of what meta holds.
@@ -520,29 +572,37 @@ func (q queries) within(tx *sql.Tx) reader {
 }
 
 // View is one state of the store being read.
-type View struct{ reader }
+type View struct {
+	reader
+	store *Store
+}
+
+// Of tells what the view reads from: the store, and for a store that is shown
+// one state of its file.
+func (v *View) Of() any { return v.store }
 
 // View runs read with one state of the store: an update that ends meanwhile
-// is not seen by it.
+// is not seen by it. A store that is shown may run it again, when its file has
+// changed under it, and only the last time counts.
 func (s *Store) View(read func(*View) error) error {
+	if s.shown != nil {
+		return s.shown.view(s.longest, read)
+	}
 	p, err := s.reading()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
 	if _, err := p.conn.ExecContext(ctx, "BEGIN"); err != nil {
-		p.conn.Close()
-		s.opened <- struct{}{}
+		s.discard(p)
 		return err
 	}
-	err = read(&View{reader{p.conn, p.queries}})
+	err = read(&View{reader{p.conn, p.queries}, s})
 	if _, done := p.conn.ExecContext(ctx, "ROLLBACK"); done != nil {
-		// A connection in an unknown state is not given out again.
-		p.conn.Close()
-		s.opened <- struct{}{}
+		s.discard(p)
 		return errors.Join(err, done)
 	}
-	s.readers <- p
+	s.letGo(p)
 	return err
 }
 

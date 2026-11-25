@@ -34,13 +34,14 @@ type indexMetadata struct {
 // immutable while readers can open new connections.
 type Index struct {
 	db        *sql.DB
+	close     func() error
 	meta      indexMetadata
 	columns   map[string]string
 	domainsMu sync.RWMutex
 	domains   map[string]map[string][]string
 }
 
-func (i *Index) Close() error { return i.db.Close() }
+func (i *Index) Close() error { return i.close() }
 
 func openFile(path string, params url.Values) (*sql.DB, error) {
 	absolute, err := filepath.Abs(path)
@@ -362,17 +363,23 @@ func stemWords(text string, cache map[string]string) []string {
 	return words
 }
 
-// Open validates the index header and reads the column names of a generation.
-func Open(path string) (_ *Index, err error) {
+// Open opens an index at a path.
+func Open(path string) (*Index, error) {
 	db, err := openFile(path, url.Values{"mode": {"ro"}, "immutable": {"1"}})
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			db.Close()
-		}
-	}()
+	index, err := describe(db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	index.close = db.Close
+	return index, nil
+}
+
+// describe validates the index header and reads the column names.
+func describe(db *sql.DB) (*Index, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(2)
 	var id, version int

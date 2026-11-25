@@ -12,6 +12,7 @@ Each document can cover accepted decisions, implemented behavior awaiting approv
 | [Data adapter](data-adapter.md) | How `shugo update` takes the data of the tables of `data/` and writes only what differs |
 | [Storage](storage.md) | Tables, page records, and deletion |
 | [Runtime](runtime.md) | Serving pages from the store, exporting files, and development mode |
+| [Runtime in a sandbox](runtime-sandbox.md) | Hosting projects that are not trusted: what runs in the sandbox and what outside, and the host's rules |
 | [Shugo and Svelte](svelte.md) | Where their template behavior differs and how the Svelte fixture suite checks it |
 | [Svelte islands](islands.md) | Island delivery, request-time SSR in Go, table search, and the approaches tested |
 | [SPAs](spas.md) | How a section that lives in the browser is compiled, answered, shown and exported |

@@ -150,14 +150,37 @@ func appendBytes(out, data []byte) []byte {
 
 var errDamaged = errors.New("record: damaged data")
 
+// ErrTooLarge tells of a record of more parts than its reader takes.
+var ErrTooLarge = errors.New("record: too many parts")
+
 // Decode reads what Encode wrote. It never trusts a length it reads. The
 // texts of the blocks stay in data: data must not change while the record
 // is in use.
 func Decode(data []byte) (*Record, error) {
-	d := decoder{data: data}
+	r, _, err := DecodeWithin(data, len(data))
+	return r, err
+}
+
+// DecodeWithin is Decode for a record of at most so many blocks, holes and
+// snippets. A part can be a few bytes of data and takes a few hundred bytes of
+// memory, so they are counted before there is room made for them. It tells
+// how many the record has.
+func DecodeWithin(data []byte, limit int) (*Record, int, error) {
+	d := decoder{data: data, left: limit}
+	r, err := d.record()
+	if d.left < 0 {
+		err = ErrTooLarge
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return r, limit - d.left, nil
+}
+
+func (d *decoder) record() (*Record, error) {
 	r := &Record{Top: d.number()}
 	count := d.number()
-	if d.failed || count > len(d.data) {
+	if !d.room(count) {
 		return nil, errDamaged
 	}
 	r.Blocks = make([]Block, count)
@@ -166,7 +189,7 @@ func Decode(data []byte) (*Record, error) {
 		switch d.byte() {
 		case 'u':
 			b.Use, b.Shared = true, int64(d.number())
-			if n := d.number(); n > 0 && n <= len(d.data) {
+			if n := d.number(); n > 0 && d.room(n) {
 				b.Snippets = make([]Snippet, n)
 				for j := range b.Snippets {
 					b.Snippets[j].Name = string(d.bytes())
@@ -195,6 +218,20 @@ func Decode(data []byte) (*Record, error) {
 type decoder struct {
 	data   []byte
 	failed bool
+	left   int // how many parts there may still be
+}
+
+// room tells whether n more parts can be there, each of a byte at least, and
+// may be.
+func (d *decoder) room(n int) bool {
+	if d.failed || n > len(d.data) {
+		d.failed = true
+		return false
+	}
+	if d.left -= n; d.left < 0 {
+		d.failed = true
+	}
+	return !d.failed
 }
 
 func (d *decoder) number() int {
@@ -235,8 +272,7 @@ func (d *decoder) bytes() []byte {
 // list reads numbers of blocks, each below limit.
 func (d *decoder) list(limit int) []int {
 	n := d.number()
-	if d.failed || n > len(d.data) {
-		d.failed = true
+	if !d.room(n) {
 		return nil
 	}
 	if n == 0 {
@@ -254,8 +290,7 @@ func (d *decoder) list(limit int) []int {
 // fragment reads a fragment whose holes name blocks below limit.
 func (d *decoder) fragment(limit int) Fragment {
 	holes := d.number()
-	if d.failed || holes > len(d.data) {
-		d.failed = true
+	if !d.room(holes) {
 		return Fragment{}
 	}
 	f := Fragment{Texts: make([][]byte, holes+1)}
