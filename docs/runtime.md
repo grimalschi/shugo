@@ -10,7 +10,7 @@ The Go server assembles pages from records in the store.
 - The second mode exports the site as HTML files.
 - The runtime always reads persisted output, regardless of when or how it was updated.
 - Several processes can use one store. One updates the records and others serve pages. Each page is assembled from a single snapshot.
-- The same runtime serves any project. It currently serves one project per process. On November 21, 2026, multi-project serving was deferred, with the design intended to accommodate it. Project selection on each request will be decided as part of that work.
+- The same runtime serves any project. With `shugo serve -config`, one process serves multiple built projects over HTTP and chooses the project by the request hostname. Each project has its own store and files. [Serving multiple sites](../spec/cli.md#serving-multiple-sites)
 - The original runtime escaped stored values as it inserted them. Since the November 22, 2026 adoption of Svelte, Svelte escapes HTML during rendering, as in SvelteKit. The runtime still validates each record's structure. [Record validation](#record-validation)
 - Development mode rebuilds when source files change and reloads the browser page. [Live Reload proposal](proposals/live-reload.md)
 - The November 20, 2026 decision requires the server to read only what the page needs from SQLite on each request. On November 21, this was confirmed even for a background-loaded cache of the full site. The design keeps per-project memory low for possible multi-project serving.

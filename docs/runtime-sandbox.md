@@ -10,13 +10,13 @@ The author of the project decided these on November 24–25, 2026.
 
 - **The sandbox mode** is every command but `serve` running in Docker.
 - **Code from the sandbox runs only in the sandbox.** The code of the pages, the tables of `data/`, the packages of `node_modules/`, Svelte and Tailwind run inside. What comes out of it is data, and the server only reads it.
-- **One `serve` will show all the sites of a host.** Multi-project serving will be handled in a separate branch. [Runtime](runtime.md#decisions)
+- **One `serve -config` process can show several sites.** It uses the same read-only access to published output for each site. The optional Landlock policy is available for single-project serving. [Runtime](runtime.md#decisions)
 - **`serve` opens the store only for reading, and nothing beside it.** It opens no journal, none of the files that SQLite keeps with it, and takes no lock. It sees an update when the update has ended. [How a store is read](runtime.md#how-a-store-is-read)
 - **SQLite itself is trusted**, and stays modernc. A bug of SQLite on a file made for it is not defended against. SQL in a file and values of any length are no bugs of SQLite, and `serve` checks for them.
 - **A request has limits**, inside the process of the server. [Limits of a request](runtime.md#limits-of-a-request)
 - **The sandbox and the server run the same version of Shugo.** The host sets it for both, whatever version of the package `shugo` a project names.
 - **Shugo is upgraded with `serve` stopped.** A short time without the sites is accepted.
-- **The host passes `-sandbox` to `shugo serve`.** The server applies Landlock before accepting requests and fails to start if it cannot apply the policy. [Landlock](#landlock)
+- **For a single project, the host passes `-sandbox` to `shugo serve`.** The server applies Landlock before accepting requests and fails to start if it cannot apply the policy. [Landlock](#landlock)
 - **Every site has an origin of its own.** This is the host's side; Shugo does nothing for it.
 - **`export` is not used in the sandbox mode.**
 - **Pictures are compressed outside, in a child process with limits of time and memory**, if libvips does it.
@@ -53,7 +53,7 @@ On November 23–25, 2026, with runsc release-20261026.0, rootless:
 | Searches that sort much failed, for they wrote temporary files | SQLite sorts in memory; done |
 | Files such as `.woff2` and `.rss` lost their media types, which are read from files of the system | `serve` loads the system MIME tables before applying Landlock |
 
-The policy allows `_build/` to be rebuilt under the project directory. Restart `serve` if deployment replaces the project directory itself. A server for several sites could allow their common parent directory.
+The policy allows `_build/` to be rebuilt under the project directory. Restart `serve` if deployment replaces the project directory itself.
 
 The kernel must enable Landlock ABI 3 or later. ABI 3 first appeared in Linux 6.2. On Linux, `python3 -c 'import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))'` prints the ABI version or `-1` if the query fails.
 

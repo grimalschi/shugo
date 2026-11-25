@@ -32,6 +32,23 @@ type Server struct {
 	Failed func(error)
 }
 
+// OpenPublished prepares a server for the published output of a project.
+// The caller releases its readers after the server has stopped serving requests.
+func OpenPublished(root string) (*Server, func(), error) {
+	st := store.OpenShown(root, path.Join(project.Output, store.Filename))
+	st.Limit(MaxRead)
+	pages := NewPages(st)
+	if err := pages.Ready(); err != nil {
+		st.Close()
+		return nil, nil, err
+	}
+	search := NewShownSearch(root, project.Output)
+	return &Server{Pages: pages, Root: root, Search: search}, func() {
+		search.Close()
+		st.Close()
+	}, nil
+}
+
 // The page shown for an address that has no page.
 const notFound = "/404"
 

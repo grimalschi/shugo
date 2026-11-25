@@ -15,9 +15,11 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path"
+	"os/signal"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/landlock-lsm/go-landlock/landlock"
@@ -40,6 +42,8 @@ const usage = `shugo builds a static site and shows it.
                           the project, it is compiled again and every page is
                           computed
   shugo serve  [folder]   show the site, building every page on request
+  shugo serve  -config FILE
+                          show multiple built sites on one HTTP listener
   shugo export [folder]   write the site as files for any web server; after the
                           first time, only what has changed since
   shugo dev    [folder]   update, show, and update again whenever a file changes
@@ -68,18 +72,19 @@ The folder is the project; without it, the current one. Options:
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
-  -sandbox       with serve: restrict filesystem access with Linux Landlock
+  -config FILE   with serve: read the sites and their addresses from a JSON file
+  -sandbox       with single-project serve: restrict filesystem access with Linux Landlock
   -out FOLDER    where export writes (default _build/dist in the project)
 `
 
 // Store is the file inside the output folder where the computed site is kept.
-const Store = "store.db"
+const Store = store.Filename
 
 // options are the options every command takes.
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
 	"update": {"json", "check", "runtime", "since", "table", "allow-removal"},
-	"serve":  {"addr", "sandbox"},
+	"serve":  {"addr", "config", "sandbox"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
 	"status": {"json", "pages", "runtime"},
@@ -94,8 +99,7 @@ func Main(arguments []string, stdout, stderr io.Writer) int {
 	return Run(context.Background(), arguments, stdout, stderr)
 }
 
-// Run is Main for a caller that stops development mode when it is done with
-// it: dev ends when ctx is done, as it does on an interrupt.
+// Run is Main for a caller that stops dev or serve -config through ctx.
 func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 || arguments[0] == "help" || arguments[0] == "-h" || arguments[0] == "--help" {
 		fmt.Fprint(stdout, usage)
@@ -115,6 +119,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	flags.BoolVar(&c.check, "check", false, "")
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.BoolVar(&c.sandbox, "sandbox", false, "")
+	flags.StringVar(&c.config, "config", "", "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
 	pages := flags.String("pages", "", "")
@@ -151,12 +156,16 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	}
 	// An option the command does not use is a mistake, not a wish to ignore.
 	var stray []string
+	var hasConfig bool
 	flags.Visit(func(f *flag.Flag) {
 		if !slices.Contains(options[arguments[0]], f.Name) {
 			stray = append(stray, "-"+f.Name)
 		}
 		if f.Name == "pages" {
 			c.pages = pages // given, even if empty
+		}
+		if f.Name == "config" {
+			hasConfig = true
 		}
 	})
 	if len(stray) > 0 {
@@ -168,7 +177,17 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		open = project.Shown
 	}
 	var err error
-	if c.project, err = open(dir); err == nil {
+	if hasConfig {
+		if len(rest) != 0 || c.config == "" {
+			fmt.Fprintln(stderr, "shugo serve -config takes a non-empty file path and no project folder")
+			return 2
+		}
+		if c.sandbox {
+			fmt.Fprintln(stderr, "shugo serve -sandbox requires a single project folder and cannot be used with -config")
+			return 2
+		}
+		err = c.serveConfigured()
+	} else if c.project, err = open(dir); err == nil {
 		if c.runtime != "" {
 			c.project.Config.Runtime = c.runtime
 		}
@@ -184,7 +203,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 }
 
 type command struct {
-	ctx            context.Context // dev ends when it is done
+	ctx            context.Context
 	stdout, stderr io.Writer
 	outputs        []os.FileInfo // the files among stdout and stderr: see writes
 	project        *project.Project
@@ -192,6 +211,7 @@ type command struct {
 	pages          *string // with status: what the addresses of the pages to list contain
 	addr, out      string
 	sandbox        bool
+	config         string
 	runtime        string
 	// quiet keeps the warnings of an update from being printed: status
 	// tells them in its answer.
@@ -484,18 +504,14 @@ func (c *command) serve() error {
 			return fmt.Errorf("serve -sandbox: %w", err)
 		}
 	}
-	st := store.OpenShown(c.project.Root, path.Join(project.Output, Store))
-	defer st.Close()
-	st.Limit(server.MaxRead)
-	pages := server.NewPages(st)
-	if err := pages.Ready(); errors.Is(err, fs.ErrNotExist) {
+	s, closeSite, err := server.OpenPublished(c.project.Root)
+	if errors.Is(err, fs.ErrNotExist) {
 		return errors.New("there is no site to show yet: run `shugo build` first")
 	} else if err != nil {
 		return err
 	}
-	s := &server.Server{Pages: pages}
-	defer c.equip(s)()
-	s.Search = server.NewShownSearch(c.project.Root, project.Output)
+	defer closeSite()
+	s.Failed = func(err error) { fmt.Fprintln(c.stderr, "error:", err) }
 	listener, err := c.listen()
 	if err != nil {
 		return err
@@ -515,6 +531,30 @@ func (c *command) enterSandbox() error {
 	mime.TypeByExtension(".html")
 	read := landlock.PathAccess(landlocksys.AccessFSReadFile|landlocksys.AccessFSReadDir, c.project.Root)
 	return landlock.V3.RestrictPaths(read)
+}
+
+// serveConfigured shows the built sites listed in a JSON file.
+func (c *command) serveConfigured() error {
+	var printing sync.Mutex
+	c.stdout, c.stderr = &locked{&printing, c.stdout}, &locked{&printing, c.stderr}
+	sites, err := server.OpenSites(c.config, func(err error) { fmt.Fprintln(c.stderr, "error:", err) })
+	if err != nil {
+		return err
+	}
+	defer sites.Close()
+	listener, err := c.listen()
+	if err != nil {
+		return err
+	}
+	answer := &http.Server{Handler: sites}
+	ctx, stop := signal.NotifyContext(c.ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	stopClose := context.AfterFunc(ctx, func() { answer.Close() })
+	defer stopClose()
+	if err := answer.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // equip gives a server the files and the searches of the project, and

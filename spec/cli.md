@@ -17,6 +17,7 @@
 shugo build  [directory]    compile and evaluate all pages
 shugo update [directory]    sync the tables of data/, then reevaluate content affected by data or project changes
 shugo serve  [directory]    serve pages on request
+shugo serve  -config FILE   serve multiple built sites over HTTP
 shugo export [directory]    write site files, keeping later exports incremental
 shugo dev    [directory]    update, serve, and rebuild when files change
 shugo status [directory]    update, then report errors and warnings; list pages on request
@@ -34,7 +35,8 @@ The directory is the site project. It defaults to the current directory.
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
-| `-sandbox` | With `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
+| `-sandbox` | With single-project `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
+| `-config file` | With `serve`, read the list of built sites to serve from a JSON file. |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
 
 A command reports options it cannot use as errors. See [decision 27](decisions.md#27-commands).
@@ -45,12 +47,33 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 | --- | --- | --- | --- | --- | --- |
 | `build` | No | Always | All pages | Store records | No |
 | `update` | Yes | On project source changes | Affected pages and blocks | Store records | No |
-| `serve` | No | No | No | Pages from the store | No |
+| `serve` | No | No | No | Pages from the store | The site list when started with `-config` |
 | `export` | No | No | No | Files | No |
 | `dev` | No | On project source changes | Affected pages and blocks | Pages from the store | Yes, with browser reload |
 | `status` | No | On project source changes | Affected pages and blocks | The status | No; while `dev` runs, `dev` answers |
 
 `dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) explores reevaluating individual pages on request.
+
+### Serving multiple sites
+
+```sh
+shugo serve -config ./serve.json
+```
+
+```json
+{
+  "sites": [
+    { "folder": "./shop", "site": "http://shop.example.com" },
+    { "folder": "./journal", "site": "http://journal.example.net" }
+  ]
+}
+```
+
+Each folder must contain an existing build. Relative folders are resolved from the directory containing the configuration file. Use `-config` in place of the positional project folder. The `-sandbox` option requires single-project serving.
+
+The server uses the hostname in the HTTP `Host` header to choose a site. Each hostname must be unique, and unknown hosts receive `404`. All sites share the listener set by `-addr`. The hostnames must resolve to that listener's machine.
+
+Shugo watches the configuration file and applies a valid replacement in one step. If the file is unavailable or a new configuration is invalid, Shugo logs the error and keeps serving the previous sites. An empty `sites` array removes every site and leaves the listener running.
 
 ### Choosing a command
 

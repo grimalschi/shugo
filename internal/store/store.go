@@ -31,6 +31,9 @@ import (
 	"github.com/grimalschi/shugo/internal/record"
 )
 
+// Filename is the file that holds the built site in its output folder.
+const Filename = "store.db"
+
 // layout names the set of tables below. A store laid out in another way is
 // emptied: it holds nothing that a build cannot make again.
 //
@@ -619,6 +622,9 @@ type Update struct {
 
 // Update starts a change. It waits for an update that is under way.
 func (s *Store) Update() (*Update, error) {
+	if s.write == nil {
+		return nil, errors.New("store is read-only")
+	}
 	tx, err := s.write.Begin()
 	if err != nil {
 		return nil, err
