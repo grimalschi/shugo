@@ -191,7 +191,7 @@ Before November 21, 2026, export generated all pages to compare the HTML with fi
 
 The server also answers at `/_shugo/status` with the [status](../spec/cli.md#status) of the site as JSON: the errors and warnings at their places in the files, and the pages on request. Before it answers, it brings the site up to date with the files and the data as they are at that moment. Updates requested by the watcher and by status requests run one at a time. The server compares each file of the project by its size and modification time, and also by its content if it is small and changed within the last two seconds. It checks the compiled project against all its sources by content, including packages and files outside the project folder. It checks data through the change log, and a database file put in place of the one it holds open counts as changed data. If nothing has changed since an update failed with an error of the project, it returns that error without running the update again; other failures are retried. `shugo status` finds the server through `_build/dev.json`. The server listens from the start, and every request waits until the first update ends.
 
-The [Live Reload proposal](proposals/live-reload.md) describes ways to shorten feedback on code edits in large projects.
+The [Live Reload proposal](proposals/live-reload.md) describes how development mode is to compile only what an edit touches, compute pages on request, and update open pages in place instead of reloading them.
 
 ### Performance
 
