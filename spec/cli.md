@@ -52,7 +52,7 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 | `dev` | No | On project source changes | Affected pages and blocks | Pages from the store | Yes, with browser reload |
 | `status` | No | On project source changes | Affected pages and blocks | The status | No; while `dev` runs, `dev` answers |
 
-`dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) explores reevaluating individual pages on request.
+`dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) computes pages on request and updates open pages in place instead of reloading them.
 
 ### Serving multiple sites
 
