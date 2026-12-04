@@ -363,10 +363,8 @@ func (b *builder) readDocument() (skeleton.Shell, error) {
 }
 
 // strays are the files that would be taken for the document, and that
-// nothing reads: what the document was called before 24 November 2026, and
-// what SvelteKit calls it.
+// nothing reads: what SvelteKit calls it.
 var strays = []struct{ path, why, rename string }{
-	{"src/site.html", "the document every page stands in is called " + project.Document + " now", "rename this file"},
 	{"src/app.html", "this is how SvelteKit names the document every page stands in, and Shugo names it " + project.Document,
 		"rename this file, and write " + skeleton.HeadPlace + " and " + skeleton.BodyPlace + " in it"},
 }
@@ -820,7 +818,6 @@ func (b *builder) bundle(routes []skeleton.Route, islands *islandOutput, spas *s
 func (b *builder) serverOptions(entry string, islands *islandOutput, spas *spaOutput, compiled map[string]bool) api.BuildOptions {
 	root := b.project.Root
 	plugin := api.Plugin{Name: "shugo", Setup: func(build api.PluginBuild) {
-		rejectOldTemplates(build)
 		// A layout wraps the pages of its folder by itself; the entry
 		// imports it, and no file of the project does.
 		build.OnResolve(api.OnResolveOptions{Filter: `(^|/)\+layout\.svelte$`, Namespace: "file"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -838,15 +835,14 @@ func (b *builder) serverOptions(entry string, islands *islandOutput, spas *spaOu
 		b.sveltePackage.Runtime(build, false)
 		// shugo is the module the code of a project imports from; shugo:…
 		// are the framework's own, and a template is shown through
-		// shugo:runtime. A search came from shugo:search, and from
-		// shugo:catalog in the experiment with islands, before 22 November
-		// 2026: such an import is told where search is now.
+		// shugo:runtime. Code of the project that imports search from
+		// shugo:search, the framework's own, is told to import it from shugo.
 		build.OnResolve(api.OnResolveOptions{Filter: `^shugo(:|$)`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			path := args.Path
 			switch {
 			case path == "shugo":
 				path = shugoModule
-			case args.Namespace == "file" && (path == searchModule || path == "shugo:catalog"):
+			case args.Namespace == "file" && path == searchModule:
 				return api.OnResolveResult{}, fmt.Errorf(`search comes from the module shugo: import { search } from "shugo", and names its table: search("products", { … })`)
 			}
 			return api.OnResolveResult{Path: path, Namespace: "shugo"}, nil
@@ -1105,18 +1101,6 @@ func messagesOf(path string, found []svelte.Message, types *sourcemap.Map) []api
 		out[i] = api.Message{Text: m.Text, Location: &api.Location{File: path, Line: line, Column: column}}
 	}
 	return out
-}
-
-// Report stale imports even when the old file has already been renamed.
-func rejectOldTemplates(build api.PluginBuild) {
-	build.OnResolve(api.OnResolveOptions{Filter: `\.shugo$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-		if !filepath.IsAbs(args.Path) && !strings.HasPrefix(args.Path, "./") &&
-			!strings.HasPrefix(args.Path, "../") && !strings.HasPrefix(args.Path, "@/") {
-			return api.OnResolveResult{}, nil // an npm package may have a dot in its name
-		}
-		return api.OnResolveResult{}, fmt.Errorf("update the import %q to %q; Shugo templates now use %s", args.Path,
-			strings.TrimSuffix(args.Path, ".shugo")+project.TemplateExtension, project.TemplateExtension)
-	})
 }
 
 // unitOf returns the template a module of the bundle is made of: the

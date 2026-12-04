@@ -161,7 +161,6 @@ func TestProjectMistakes(t *testing.T) {
 		{"props of a route", "-- src/pages/[id].svelte --\n<script module>\nexport const getStaticPaths = () => [{ params: { id: \"a\" }, props: { title: \"A\" } }]\n</script>\n<p>x</p>", "gives its pages addresses alone: return { params: { … } }, and let every page ask for its data with query(), by page.params"},
 		{"a list to paginate", "-- src/pages/[...page].svelte --\n<script module>\nimport { paginate } from \"shugo\"\nexport const getStaticPaths = () => paginate([1, 2, 3], { pageSize: 2 })\n</script>\n<p>x</p>", "paginate() in getStaticPaths takes how many items there are"},
 		{"getStaticPaths that takes paginate", "-- src/pages/[...page].svelte --\n<script module>\nexport const getStaticPaths = ({ paginate }) => paginate(3, { pageSize: 2 })\n</script>\n<p>x</p>", `getStaticPaths gets no paginate: import { query, paginate } from "shugo"`},
-		{"the global Shugo", "-- src/pages/index.svelte --\n<p>{Shugo.url.pathname}</p>", `There is no Shugo.url in Shugo: write page.url, with import { page } from "shugo"`},
 		{"not a list", "-- src/pages/[id].svelte --\n<script module>\nexport const getStaticPaths = () => ({ id: 1 })\n</script>\n<p>x</p>", "must return a list of { params }"},
 		{"a tag that is not a component", "-- src/pages/index.svelte --\n<script>\nconst Card = \"div\"\n</script>\n<Card />", "is not a function"},
 		{"a component that shows itself forever", "-- src/pages/index.svelte --\n<script>\nimport Loop from \"../loop.svelte\"\n</script>\n<Loop />\n-- src/loop.svelte --\n<script>\nimport Loop from \"./loop.svelte\"\n</script>\n<Loop />", "shows itself again with the same parameters"},
@@ -172,7 +171,6 @@ func TestProjectMistakes(t *testing.T) {
 		{"a type imported as a value", "-- src/lib/shop.ts --\nexport interface Product { title: string }\nexport const price = 1\n-- src/pages/index.svelte --\n<script lang=\"ts\">\nimport { price, Product } from \"@/lib/shop\"\nconst item: Product = { title: \"Jug\" }\n</script>\n<p>{item.title} {price}</p>", "Product is a type, and a type is imported with type"},
 		{"a component that shows itself without end", "-- src/components/Tree.svelte --\n<script>\nimport Tree from \"./Tree.svelte\"\nlet { depth } = $props()\n</script>\n<ul><Tree depth={{ next: depth }} /></ul>\n-- src/pages/index.svelte --\n<script>\nimport Tree from \"../components/Tree.svelte\"\n</script>\n<Tree depth={{}} />", "src/components/Tree.svelte shows itself without end: src/components/Tree.svelte → src/components/Tree.svelte"},
 		{"markup inside braces", "-- src/pages/index.svelte --\n<script>\nconst cond = true\n</script>\n<p>{cond && <b>x</b>}</p>", "src/pages/index.svelte:4:13: markup cannot stand inside {…}"},
-		{"a tag of the first syntax", "-- src/pages/index.svelte --\n<g-if cond={true}>x</g-if>", "there is no <g-if>: write {#if condition}"},
 		{"a slot of Svelte 4", "-- src/pages/index.svelte --\n<script>\nimport C from \"../c.svelte\"\n</script>\n<C><b slot=\"x\">t</b></C>\n-- src/c.svelte --\n<p>c</p>", `slot="…" is a part of the slots of Svelte 4`},
 		{"a template outside src", "-- src/pages/index.svelte --\n<script>\nimport X from \"../../components/X.svelte\"\n</script>\n<X />\n-- components/X.svelte --\n<p>x</p>", "components/X.svelte lies outside src/: the templates of a project are in src/"},
 		{"<slot> of Svelte 4", "-- src/c.svelte --\n<div><slot /></div>\n-- src/pages/index.svelte --\n<p>x</p>", "there is no <slot>: write {@render children?.()}"},
@@ -321,12 +319,11 @@ let { children } = $props()
 	}
 }
 
-// A file with the name the document had before, or has in SvelteKit, would be
-// taken for the document, and nothing would read it: a site with such a file
-// is not built, and the error, at the file, says where it goes.
+// A file with the name the document has in SvelteKit would be taken for the
+// document, and nothing would read it: a site with such a file is not built,
+// and the error, at the file, says where it goes.
 func TestStrayDocuments(t *testing.T) {
 	for _, c := range []struct{ path, why, rename string }{
-		{"src/site.html", "the document every page stands in is called src/document.html now", "rename this file"},
 		{"src/app.html", "this is how SvelteKit names the document every page stands in, and Shugo names it src/document.html", "rename this file, and write %shugo.head% and %shugo.body% in it"},
 	} {
 		t.Run(c.path, func(t *testing.T) {

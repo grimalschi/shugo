@@ -1175,13 +1175,3 @@ function noArguments(what, instead) {
     },
   });
 }
-
-// The global Shugo of the first version is gone: code that reaches for it
-// is told what to write.
-const hints = { props: "let { … } = $props()", params: "page.params, with import { page } from \"shugo\"", url: "page.url, with import { page } from \"shugo\"", query: "query(…), with import { query } from \"shugo\"", paginate: "paginate(…), with import { paginate } from \"shugo\"", slots: "a snippet taken from $props(): {#if children}" };
-globalThis.Shugo ??= new Proxy({}, {
-  get(_, name) {
-    const instead = hints[String(name)];
-    throw new Error(`There is no Shugo.${String(name)} in Shugo${instead ? `: write ${instead}` : ""}`);
-  },
-});

@@ -259,8 +259,43 @@ export function all() {
 		t.Error("the status waited for the slow source")
 	default:
 	}
-	<-taken
-	t.Setenv("SHUGO_TEST_SLOW", "")
+
+	// Another taking asked for meanwhile waits for the slow one, and so
+	// does status once it sees an edit of a table. Neither waits for the
+	// other forever.
+	t.Setenv("SHUGO_TEST_SLOW", "") // for the takings to come
+	next, told := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(next)
+		if response, err := http.Post("http://"+d.address+"/_shugo/update", "", nil); err == nil {
+			response.Body.Close()
+		}
+	}()
+	time.Sleep(200 * time.Millisecond) // for it to wait before status does
+	s.write(`
+-- data/notes.table.ts --
+import { appendFileSync } from "node:fs"
+
+export function all() {
+  appendFileSync(process.env.SHUGO_TEST_CALLS, "notes\n")
+  return [{ id: 1, text: "first" }, { id: 2, text: "second" }, { id: 3, text: "third" }]
+}`)
+	go func() {
+		defer close(told)
+		if response, err := http.Get("http://" + d.address + "/_shugo/status"); err == nil {
+			response.Body.Close()
+		}
+	}()
+	for _, done := range []chan struct{}{taken, next, told} {
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the takings and status waited for each other")
+		}
+	}
+	if page := d.get("/"); !strings.Contains(page, "3 notes") {
+		t.Errorf("after the edit of a table during a slow taking: %s", page)
+	}
 	called.take(t)
 
 	// An edit of the code of a table takes that table again, before status

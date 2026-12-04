@@ -86,9 +86,13 @@ The name of the shared block is composed of the file path and parameters: `compo
 
 **It was.** C 21 November 2026 the Year in the Facility `Shugo` remained `Shugo.query`, `Shugo.params`, `Shugo.url` and `Shugo.paginate`The parameters of the component were already taken from `$props()`.
 
+*Since 4 December 2026 nothing hints at the global `Shugo`: the names of the first version are not looked for, and `Shugo` is unknown like any other name.*
+
 ## 8. Slots
 
 **Replaced by 21 November 2026 year:** The marking is transmitted to the component by snippets, as in Svelte 5: `children` and `{#snippet name()}…{/snippet}` inside component tag, `{@render …}` in the component. `<g-slot>`, `<g-fragment>`, `<slot>` and `slot="…"` give an error with a hint. Detailed in [Components](components.md#snippets).
+
+*Since 4 December 2026 only `<slot>` and `slot="…"`, which come from Svelte 4, give the hint; `<g-slot>` and `<g-fragment>` of the first version are ordinary custom elements.*
 
 ## 9. Layouts
 
@@ -322,6 +326,8 @@ The **Waiting for approval.** Snippet without parameters, written inside the com
 The analysis of the usual templates is translated into the official parser Svelte 5.59.1. The assembly of Shugo still writes the framework and code that marks the reading of the data. TypeScript is written in `<script lang="ts">`, as in Svelte. *The same day, the author of the project decided that the templates and compiles Svelte: the template frame is no longer, data readings are marked the same way, and HTML Sd Svelte. TypeScript the City of London `<script lang="ts">` He also handles Sveltenot esbuild ([46](#46-typescript-in-templates-is-the-one-that-accepts-svelte)).*
 
 **It was.** Before the 22 of November, 2026 files were called `.shugo`, parsed by their parser Shugo, and TypeScript was accepted in any `<script>`. The file extension says that the `Shugo.query` file is not a component of the Svelte file. With the `shugo` module and the official parser, this argument has disappeared. The `.shugo` template is now an assembly error with a hint on how to rename it.
+
+*Since 4 December 2026 a `.shugo` file is no template, and the build says nothing of it.*
 
 ## 34. Checks Svelte
 
@@ -643,7 +649,7 @@ The 8 MB the icon adds are its SVG in every card. With `setLucideProps({ size: 8
 
 **Waiting for approval.** On 24 November 2026 the author of the project asked how `src/site.html` ([36](#36-the-srcsitehtml-shell)) could be called instead, `base.html` and `template.html` among others, and whether the document belongs in this file or in the root layout. The author decided: a file of its own, `src/document.html`, the root layout left as it was, and an error for the old name and for the name SvelteKit has. Details:
 
-- `src/site.html` and `src/app.html` stop the build before anything is compiled, each with an error at the file. It says what the document is called, and to rename the file, or to remove it if the project has `src/document.html` too.
+- `src/site.html` and `src/app.html` stop the build before anything is compiled, each with an error at the file. It says what the document is called, and to rename the file, or to remove it if the project has `src/document.html` too. *Since 4 December 2026 only `src/app.html` does: `src/site.html` was the name of the first days alone.*
 - Until then, `src/app.html` was built without a word: nothing read it, the pages stood in the document of the framework, and `lang` was lost. After the renaming, a `src/site.html` left behind would have been lost the same way.
 - Both count among the sources of the project, as files that are not there. One that appears later is a change of the project, so `shugo update`, `shugo dev` and `shugo status` tell of it.
 - Other HTML files in `src/` are left alone.

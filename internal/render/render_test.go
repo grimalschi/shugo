@@ -86,7 +86,7 @@ func page(m *memory) *record.Record {
 
 func TestPage(t *testing.T) {
 	m := &memory{}
-	got, err := Page(nil, site, 0, page(m), m)
+	got, err := renderPage(nil, site, 0, page(m), m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestSpaHead(t *testing.T) {
 	spa := *site
 	spa.Routes = []skeleton.Route{{Pattern: "/admin", Layouts: []int{1}, Spa: &skeleton.Spa{Head: "<meta>"}}}
 	m := &memory{}
-	got, err := Page(nil, &spa, 0, page(m), m)
+	got, err := renderPage(nil, &spa, 0, page(m), m)
 	if err != nil || !strings.Contains(string(got), "<title>Jug</title><meta></head>") || !strings.HasSuffix(string(got), "<script></script></body></html>") {
 		t.Errorf("%s %v", got, err)
 	}
@@ -113,11 +113,11 @@ func TestSpaHead(t *testing.T) {
 // The file a module gives is its text, as it is.
 func TestFiles(t *testing.T) {
 	m := &memory{}
-	file, err := Page(nil, site, 1, &record.Record{Blocks: []record.Block{{Body: record.Text([]byte("<rss>A & B</rss>"))}}}, m)
+	file, err := renderPage(nil, site, 1, &record.Record{Blocks: []record.Block{{Body: record.Text([]byte("<rss>A & B</rss>"))}}}, m)
 	if err != nil || string(file) != "<rss>A & B</rss>" {
 		t.Errorf("a file: %s %v", file, err)
 	}
-	if _, err := Page(nil, site, 2, &record.Record{Blocks: []record.Block{{Body: record.Text([]byte("x"))}}}, m); err == nil {
+	if _, err := renderPage(nil, site, 2, &record.Record{Blocks: []record.Block{{Body: record.Text([]byte("x"))}}}, m); err == nil {
 		t.Error("a page of a route the site does not have")
 	}
 }
@@ -128,7 +128,7 @@ func TestSnippetsNobodyGave(t *testing.T) {
 	m := &memory{}
 	page(m)
 	rec := &record.Record{Top: 1, Blocks: []record.Block{{Use: true, Shared: 8}, {Body: html("", "c0", "")}}}
-	got, err := Page(nil, site, 0, rec, m)
+	got, err := renderPage(nil, site, 0, rec, m)
 	if err != nil || !strings.Contains(string(got), "<body><section><b>9 &amp; $1</b></section>") {
 		t.Errorf("%s %v", got, err)
 	}
@@ -155,7 +155,7 @@ func TestRecordsThatDoNotFit(t *testing.T) {
 		m := &memory{}
 		rec := page(m)
 		damage(m, rec)
-		if got, err := Page([]byte("before"), site, 0, rec, m); err == nil || string(got) != "before" {
+		if got, err := renderPage([]byte("before"), site, 0, rec, m); err == nil || string(got) != "before" {
 			t.Errorf("%s: %v, got %s", name, err, got)
 		}
 	}
@@ -184,4 +184,9 @@ func TestEscaping(t *testing.T) {
 	if strings.ContainsAny(string(appendEscaped(nil, []byte(`"><script>`), true)), `"<`) {
 		t.Error("a value can leave its attribute")
 	}
+}
+
+// renderPage renders a page without a budget, a request or an origin.
+func renderPage(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source) ([]byte, error) {
+	return PageWithIslands(nil, dst, site, route, rec, src, nil, "")
 }

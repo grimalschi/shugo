@@ -88,7 +88,7 @@ The build enforces these rules.
 
 ### Table search
 
-The first argument to `search` names a table in the database configured as `data` in `shugo.json`. Shugo identifies an index by table, search columns, and projected fields. Page size, default sorting, and fixed `where` values apply to individual calls. Searches of `products` and `articles` use separate tables. Two searches of `products` with the same projection can share an index.
+The first argument to `search` names a table in the project's database. Shugo identifies an index by table, search columns, and projected fields. Page size, default sorting, and fixed `where` values apply to individual calls. Searches of `products` and `articles` use separate tables. Two searches of `products` with the same projection can share an index.
 
 | Option | Behavior |
 | --- | --- |

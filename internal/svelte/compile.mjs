@@ -384,15 +384,8 @@ function problem(source, at, message) {
   return { line, column: [...source.slice(start, at)].length + 1, message: message.replace(/\s*\n\s*/g, ' ') };
 }
 
-// The tags of Shugo's first syntax and of Svelte 4, with what to write instead.
+// The tags of Svelte 4, with what to write instead.
 const oldTags = {
-  'g-if': '{#if condition}…{:else if other}…{:else}…{/if}',
-  'g-else-if': '{:else if condition} inside {#if}',
-  'g-else': '{:else} inside {#if} or {#each}',
-  'g-for': '{#each items as item, i}…{/each}',
-  'g-html': '{@html value}',
-  'g-slot': '{@render children?.()}, with children taken from $props()',
-  'g-fragment': "{#snippet name()}…{/snippet} inside the component's tag",
   slot: '{@render children?.()}, with children taken from $props(): Svelte 5 passes markup as snippets',
 };
 

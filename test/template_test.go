@@ -452,23 +452,23 @@ func scopeClass(t *testing.T, page, after string) string {
 	return rest[:strings.IndexByte(rest, '"')]
 }
 
-// A template of the old extension .shugo stops the build with a name for
-// it, and the published site stays as it was.
-func TestLegacySourceRequiresRenameWithoutDroppingThePublishedSite(t *testing.T) {
+// A template that does not compile stops the build, and the published site
+// stays as it was.
+func TestFailedCompileKeepsThePublishedSite(t *testing.T) {
 	s := newSite(t, `
 -- src/pages/index.svelte --
 <p>Published</p>
 `)
 	s.build()
 	s.write(`
--- src/pages/old.shugo --
-<p>Legacy source</p>
+-- src/pages/broken.svelte --
+<p>Broken</p></div>
 `)
-	if _, err := s.tryBuild(); err == nil || !strings.Contains(err.Error(), "old.svelte") || !strings.Contains(err.Error(), "old.shugo") {
-		t.Fatalf("expected a migration diagnostic that names both paths, got %v", err)
+	if _, err := s.tryBuild(); err == nil || !strings.Contains(err.Error(), "src/pages/broken.svelte") {
+		t.Fatalf("expected an error at src/pages/broken.svelte, got %v", err)
 	}
 	expect(t, s.page("/"), "<p>Published</p>")
-	if s.has("/old") {
+	if s.has("/broken") {
 		t.Fatal("a failed build published a new page")
 	}
 }

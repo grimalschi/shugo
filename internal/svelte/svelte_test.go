@@ -105,7 +105,6 @@ func TestMistakes(t *testing.T) {
 		{`<script>import Counter from './Counter.island.svelte';</script><svg><Counter /></svg>`, "its wrapper in the HTML body"},
 		{"<svelte:options runes={false} />\n<script>export let a</script>", "1:17: runes={false} turns on the syntax of Svelte 4"},
 		{"<p>{cond && <b>x</b>}</p>", "1:13: markup cannot stand inside {…}"},
-		{`<g-if cond={true}>x</g-if>`, "there is no <g-if>: write {#if condition}"},
 		{`<div><slot /></div>`, "there is no <slot>: write {@render children?.()}"},
 		{`<script>import C from "./c.svelte"</script><C><b slot="x">t</b></C>`, `slot="…" is a part of the slots of Svelte 4`},
 		{`<html><body><p>x</p></body></html>`, "1:1: <html> is written in src/document.html"},
@@ -285,7 +284,7 @@ func TestCompileBrowser(t *testing.T) {
 }
 
 func TestModules(t *testing.T) {
-	modules := Modules()
+	modules := serverModules
 	for _, want := range []string{"svelte", "svelte/internal/server", "svelte/store", "svelte/reactivity/window"} {
 		found := false
 		for _, module := range modules {

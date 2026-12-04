@@ -35,7 +35,6 @@ const (
 	IslandSuffix      = ".island.svelte" // a component that also runs in the browser
 	SpaSuffix         = ".spa"           // of a folder among the pages, or of a page before .svelte: an SPA
 	TableSuffix       = ".table"         // before .ts or .js: a table of data/
-	legacyExtension   = ".shugo"         // what templates ended with before 22 November 2026
 )
 
 // IsIsland reports whether a source file declares a Svelte island.
@@ -117,8 +116,6 @@ type Config struct {
 	// and development mode a copy of its own in _dev/. An update computes
 	// only what a change in it reaches.
 	Database string `json:"database"`
-	// Data is what Database was called before 23 November 2026.
-	Data string `json:"data"`
 }
 
 // Project is a folder with a site in it.
@@ -152,9 +149,6 @@ func Open(dir string) (*Project, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&p.Config); err != nil {
 		return nil, fmt.Errorf("%s: %w", Settings, err)
-	}
-	if p.Config.Data != "" {
-		return nil, fmt.Errorf("%s: \"data\" is called \"database\" now: { \"database\": %q }. A project whose tables lie in %s/ needs neither: Shugo keeps their database in %s/%s", Settings, p.Config.Data, Tables, Output, DataFile)
 	}
 	return p, nil
 }
@@ -228,13 +222,9 @@ func TableName(file string) string {
 // Templates returns the sorted regular .svelte files in src/. Islands enter
 // the compiler through imports, and the files of SPAs are code for the
 // browser: see Spas. The paths are relative to the root and use "/". A
-// template of the old extension .shugo is an error that says to rename it,
-// and so is one named as an SPA that lies where none can be.
+// template named as an SPA that lies where none can be is an error.
 func (p *Project) Templates() ([]string, error) {
 	return p.files(Source, func(rel string) (bool, error) {
-		if base, legacy := strings.CutSuffix(rel, legacyExtension); legacy {
-			return false, fmt.Errorf("%s: rename this template to %s and update its imports", rel, base+TemplateExtension)
-		}
 		if !strings.HasSuffix(rel, TemplateExtension) || IsIsland(rel) {
 			return false, nil
 		}

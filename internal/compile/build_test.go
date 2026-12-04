@@ -235,16 +235,6 @@ func TestManifestHashesParsedTemplate(t *testing.T) {
 	}
 }
 
-func TestStaleTemplateImport(t *testing.T) {
-	p := templateProject(t, map[string]string{
-		"src/pages/index.svelte":     `<script>import Card from '../components/Card.shugo'</script><Card />`,
-		"src/components/Card.svelte": `<p>new</p>`,
-	})
-	if _, err := Build(p); err == nil || !strings.Contains(err.Error(), `update the import "../components/Card.shugo" to "../components/Card.svelte"`) {
-		t.Fatalf("expected a migration diagnostic, got %v", err)
-	}
-}
-
 func TestManifestDetectsCompilerChanges(t *testing.T) {
 	p := templateProject(t, map[string]string{"src/pages/index.svelte": "<p>hello</p>"})
 	if _, err := Build(p); err != nil {

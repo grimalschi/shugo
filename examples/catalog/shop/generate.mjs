@@ -3,7 +3,7 @@
 // same shop.
 //
 // This database stands for the shop's own system, which its other programs
-// write. The site does not read it directly: the tables of src/data/ do, and
+// write. The site does not read it directly: the tables of data/ do, and
 // shugo update writes what they give into the data database of the site.
 import { fileURLToPath } from "node:url";
 import { rmSync } from "node:fs";
@@ -11,7 +11,7 @@ import { rmSync } from "node:fs";
 import { open } from "./db.mjs";
 
 // Every row knows when it changed, and a deleted row stays with the moment
-// it was deleted, as many systems keep them: so the tables of src/data/ can
+// it was deleted, as many systems keep them: so the tables of data/ can
 // give what changed since a moment. A new row gets the moment by default.
 const now = "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
 const dates = `updated_at TEXT NOT NULL DEFAULT ${now}, deleted_at TEXT`;

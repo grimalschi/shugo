@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -212,9 +213,12 @@ type site struct {
 	// stopped it.
 	updated func(*evaluate.Report, error)
 
+	// closed is set when no update and no taking of the data is to start. A
+	// taking reads it without mu: see taking.
+	closed atomic.Bool
+
 	mu       sync.Mutex
 	ran      bool            // an update has run
-	closed   bool            // no update is to start
 	seen     snapshot        // the files of the project when the latest update began
 	position int64           // where the journal of the data database stood for the latest update
 	compiled *compile.Result // the compiled project, if the latest update got as far
@@ -224,7 +228,9 @@ type site struct {
 	dataFailed error
 
 	// taking lets the data be taken one taking at a time. It is taken
-	// after mu, or alone: an update need not wait for a slow source.
+	// after mu, or alone: an update need not wait for a slow source. Who
+	// holds it alone lets it go before taking mu: an update that holds mu
+	// may be waiting for it, and the two would wait for each other forever.
 	taking sync.Mutex
 	// waiting is the taking of the data that was asked for and has not
 	// begun: see take.
@@ -262,7 +268,7 @@ func (s *site) open() bool {
 func (s *site) close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.closed = true
+	s.closed.Store(true)
 	if s.data != nil {
 		s.data.Close()
 	}
@@ -282,7 +288,7 @@ func (s *site) update() error {
 // bring is update for a caller that holds mu. It returns what the update
 // did, nothing when nothing had changed.
 func (s *site) bring() (*evaluate.Report, error) {
-	if s.closed {
+	if s.closed.Load() {
 		return nil, errClosed
 	}
 	replaced := s.replaced()

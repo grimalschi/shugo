@@ -197,20 +197,16 @@ Shugo shows Svelte's messages and help links at `https://svelte.dev/e/…`, and 
 
 | Syntax or situation | Diagnostic |
 | --- | --- |
-| Shugo's original tags `<g-if>`, `<g-else-if>`, `<g-else>`, `<g-for>`, `<g-html>`, `<g-slot>`, and `<g-fragment>` | Shugo reports an error and suggests the equivalent Svelte syntax. |
 | Svelte 4 `<slot>`, `slot="…"` directly on a component, `let:`, and `<svelte:fragment>` | Shugo requires snippets such as `{@render children?.()}` and `{#snippet name()}…{/snippet}`. Elsewhere, such as on a custom element, `slot="…"` is a normal attribute. |
 | Svelte 4 `export let title`, `$:`, and `$$props` | Svelte reports an error. Use `let { title } = $props()` for props and `$derived` or `$effect` for reactivity. |
 | `<svelte:options runes={false} />` | Shugo requires runes. |
 | `getStaticPaths` in `<script>` | Shugo asks you to move it to `<script module>`. |
 | `await` in `<script>` or markup | Shugo explains that page rendering is synchronous. Top-level `await` works in `<script module>` and site modules. |
 | `<html>`, `<head>`, `<body>`, and `<!doctype>` | Shugo requires these in `src/document.html`. See [The document](layouts.md#the-document). |
-| `src/app.html`, as in SvelteKit, or `src/site.html` | Shugo tells you to name the file `src/document.html`. |
+| `src/app.html`, as in SvelteKit | Shugo tells you to name the file `src/document.html`. |
 | Importing `+layout.svelte` | Shugo applies a layout automatically. Move shared markup into a component if you need to import it. |
 | `{cond && <b>…</b>}` or `{list.map(x => <li>…</li>)}` | Shugo rejects markup inside expressions. Use `{#if}` and `{#each}`. |
-| `Shugo.props` or `Shugo.slots` | Rendering reports an error. Read props with `$props()` and receive a caller's snippet as a prop. |
-| `Shugo.query` or `Shugo.params` | Rendering reports an error. Import `query` and `page` from `shugo` to access the database, `page.params`, and `page.url`. |
 | `import … from "shugo:search"` | Import `search` from `shugo`. |
-| Importing a `.shugo` template | Shugo tells you to use `.svelte`. |
 | `svelte/legacy` and other modules outside the [supported list](#file-structure) | Shugo lists the supported modules. |
 | `$app/…`, `$env/…`, `$service-worker`, or `$lib/…` | Shugo is not SvelteKit. It suggests `@/lib/…` for `$lib/…`, `page` from `shugo` for `$app/state`, and `location` and `history` for `$app/navigation`, and names a package made for SvelteKit. |
 | `export const ssr` in `<script module>` | Shugo reports an error that names `x.spa.svelte` and `x.spa/`. See [SPAs](spas.md). |
