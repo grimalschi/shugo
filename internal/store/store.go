@@ -562,6 +562,16 @@ func UserShared(user string) (id int64, shared bool) {
 // RouteReader names the list of pages of a route as a reader of data.
 func RouteReader(route int) string { return "@" + strconv.Itoa(route) }
 
+// RouteListShape is the shape of a reading of the list of pages of a route,
+// which site.paths and site.routes of shugo give the code of a site; its key
+// is the number of the route, as RouteListKey writes it. The shapes of questions
+// to the data database are row numbers of SQLite, which start at 1, and
+// SearchResultShape is 0.
+const RouteListShape int64 = -1
+
+// RouteListKey is the key of a reading of the list of pages of a route.
+func RouteListKey(route int) []byte { return strconv.AppendInt(nil, int64(route), 10) }
+
 // ReaderRoute tells whether a reader is the list of pages of a route, and
 // of which.
 func ReaderRoute(reader string) (route int, is bool) {

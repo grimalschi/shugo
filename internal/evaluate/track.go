@@ -332,9 +332,6 @@ func (r reading) before(other reading) bool {
 func (k *keeper) read(reader string, kept []byte, text []byte) (encoded []byte, changed bool, err error) {
 	var now []reading
 	if len(text) > 0 {
-		if k.shapes == nil {
-			return nil, false, errorf("readings of a data database, and the project names none")
-		}
 		decoder := json.NewDecoder(bytes.NewReader(text))
 		decoder.UseNumber()
 		var list []any
@@ -355,6 +352,21 @@ func (k *keeper) read(reader string, kept []byte, text []byte) (encoded []byte, 
 				now = append(now, reading{shape: store.SearchResultShape, key: id})
 				list = list[2:]
 				continue
+			}
+			// -2 and the number of a route: the list of the pages of the
+			// route, which a project with no data database reads too.
+			if err == nil && at == -2 && len(list) > 1 {
+				route, ok := list[1].(json.Number)
+				index, err := route.Int64()
+				if !ok || err != nil || index < 0 || index >= int64(len(k.site.Routes)) {
+					return nil, false, errorf("a damaged reading of a list of pages")
+				}
+				now = append(now, reading{shape: store.RouteListShape, key: string(store.RouteListKey(int(index)))})
+				list = list[2:]
+				continue
+			}
+			if k.shapes == nil {
+				return nil, false, errorf("readings of a data database, and the project names none")
 			}
 			shape := k.shapes.told[int(at)]
 			if err != nil || shape == nil || len(list)-1 < len(shape.by) {

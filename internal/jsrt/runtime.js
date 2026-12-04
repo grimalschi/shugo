@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { getAllContexts } from "svelte";
 import { render } from "svelte/server";
 
-import { during, open, Query, Reads } from "shugo:query";
+import { during, open, Query, Reads, readList } from "shugo:query";
 import { buildChannel } from "shugo:wire";
 
 // The packages of npm are bundled with the code of the site, and a package
@@ -46,7 +46,7 @@ process.on("uncaughtException", (error) => {
 let data = null;
 
 // The skeleton of the site: its files and its routes.
-let site = null;
+let skeleton = null;
 
 // Search results are ordinary view data. Keep their source out of the JSON
 // so the same result can be used in a static template or a request binding.
@@ -80,9 +80,12 @@ const mark = (what) => "\0" + word + what + "\0";
 const marks = new RegExp("\0" + word + "([^\0]*)\0");
 const headEnd = mark("h");
 
-// The publication origin survives HTML escaping and JSON.stringify as a token.
-// Shugo fills its value when serving or exporting.
-export const origin = `__shugo_origin_${crypto.randomUUID()}__`;
+// The address of the site is known only when Shugo serves or exports it. A
+// page computed before that stands at an address that no site has: one a
+// URL takes, and that HTML escaping and JSON.stringify leave as it is. The
+// Go side puts the address of the site in its place: see page.url and
+// fragmentText.
+const origin = `http://o-${crypto.randomUUID()}.shugo.invalid`;
 
 // The comments Svelte writes for the browser, to hydrate the page with: a
 // static page has no use for them. Svelte 5.59 writes <!----> between texts
@@ -104,7 +107,7 @@ function rendered(show, options) {
   const after = head.slice(end + headEnd.length);
   const close = after.startsWith("<title") ? after.indexOf("</title>") + "</title>".length : 0;
   const title = after.slice(0, close);
-  if (title.includes(origin)) throw new Error("the origin from shugo cannot be used in <title>");
+  if (title.includes(origin)) throw new Error("the address of the site cannot be used in <title>: Shugo fills it in when it serves or exports the site, and the title is plain text; write the path, page.url.pathname, or a name");
   const styles = after.slice(close).replace(injected, (style) => mark("s" + style));
   return { body, head: head.slice(0, end) + styles, title };
 }
@@ -261,8 +264,8 @@ const deepest = 512;
 
 function endless(file) {
   const from = showing.lastIndexOf(file);
-  if (from < 0) return `components are shown inside each other more than ${deepest} deep, the innermost ${site.files[file].path}`;
-  const round = [...showing.slice(from), file].map((one) => site.files[one].path);
+  if (from < 0) return `components are shown inside each other more than ${deepest} deep, the innermost ${skeleton.files[file].path}`;
+  const round = [...showing.slice(from), file].map((one) => skeleton.files[one].path);
   return `${round[0]} shows itself without end: ${round.join(" → ")}`;
 }
 
@@ -274,7 +277,7 @@ function endless(file) {
 // A prop of bind: is read and written through the component: it is not a
 // value.
 function share(file, props) {
-  const { path, shared, contextual } = site.files[file];
+  const { path, shared, contextual } = skeleton.files[file];
   if (!shared && !contextual) return null;
   const slots = props.$$slots;
   const values = [];
@@ -300,7 +303,8 @@ function share(file, props) {
   // snippet, which it would show inside the context it sets.
   if (contextual && (given.length > 0 || getAllContexts().size > 0)) return null;
   const name = nameOf(path, props, values, given);
-  // The origin token changes between computations, so it cannot be in a shared block's name.
+  // The address that stands for that of the site changes between
+  // computations, so it cannot be in the name of a shared block.
   return name.includes(origin) ? null : { name, given };
 }
 
@@ -397,7 +401,7 @@ export function island(target) {
       return value;
     });
     if (serial?.includes(origin)) {
-      throw new TypeError("the origin from shugo cannot be passed to a Svelte island: pass a relative URL path instead");
+      throw new TypeError("the address of the site cannot be passed to a Svelte island: Shugo fills it in when it serves the page, and the browser hydrates the island with the props as they were; pass the path, page.url.pathname");
     }
     let body, head;
     try {
@@ -440,15 +444,16 @@ export function html(value) {
 // ---------------------------------------------------------------------------
 // The module "shugo": what the code of a project asks of the framework.
 //
-//   import { query, paginate, page, origin } from "shugo"
+//   import { query, paginate, page, site } from "shugo"
 //
 // What they answer depends on what is being computed: present is the page or
 // shared block being computed, or the list of pages of a route. Nothing
 // waits, so one computation runs at a time.
 //   reads   where its queries leave their readings
-//   page    the page: { params, path, route, origin, url }; null in a block
-//           kept once for all pages, and while a list of pages is made
+//   page    the page: { params, path, route, url }; null in a block kept
+//           once for all pages, and while a list of pages is made
 //   route   the route whose list of pages is made; null otherwise
+//   listing the number of that route among the routes of the site
 //   record  the record of the page or of the shared block; null otherwise
 let present = null;
 
@@ -495,25 +500,126 @@ export function paginate(list, options = {}) {
   return paged(route, segment, params, found, start, pageSize, total, current);
 }
 
-// page is the page being computed, as page of $app/state is in SvelteKit.
+// page is the page being computed, as page of $app/state is in SvelteKit:
+// its address, url, and the parameters of the address, params.
 export const page = Object.freeze({
   get url() {
     const now = pageNow("page.url");
-    return (now.url ??= new URL(encodeURI(now.path), now.origin));
-  },
-  get pathname() {
-    return encodeURI(pageNow("page.pathname").path);
+    return (now.url ??= addressOf(now.path));
   },
   get params() {
     return pageNow("page.params").params;
   },
-  get route() {
-    return { id: pageNow("page.route").route.pattern };
+});
+
+// addressOf makes page.url: the full address of a page on the site. The
+// address of the site stands in it as origin does, and Shugo fills it in
+// when it serves or exports the site, so the whole address, href, origin,
+// and a URL made from it, new URL("/sitemap.xml", page.url), come out right.
+// Its parts do not: they are told so. A page is computed once for every
+// request, so it has no query and no fragment either.
+function addressOf(path) {
+  const url = new URL(encodeURI(path), origin);
+  return new Proxy(url, {
+    get(target, name) {
+      const why = unknownParts.get(name);
+      if (why) throw new Error(`page.url.${name} ${why}`);
+      const value = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+    set(_, name) {
+      throw new TypeError(`page.url.${String(name)} cannot be changed: make an address of your own, new URL("/other", page.url)`);
+    },
+    defineProperty() {
+      throw new TypeError(`page.url cannot be changed: make an address of your own, new URL("/other", page.url)`);
+    },
+    deleteProperty() {
+      throw new TypeError(`page.url cannot be changed: make an address of your own, new URL("/other", page.url)`);
+    },
+  });
+}
+
+const ofTheSite = "is a part of the address of the site, which is not known while the site is computed: Shugo fills the address in when it serves or exports the site, whole. Write it whole: page.url.href, page.url.origin, or new URL(\"/path\", page.url)";
+const ofTheRequest = "belongs to a request, and a page is computed once for all of them: read it in the browser, in an island or an SPA";
+const unknownParts = new Map([
+  ["protocol", ofTheSite],
+  ["host", ofTheSite],
+  ["hostname", ofTheSite],
+  ["port", ofTheSite],
+  ["username", ofTheSite],
+  ["password", ofTheSite],
+  ["search", ofTheRequest],
+  ["searchParams", ofTheRequest],
+  ["hash", ofTheRequest],
+]);
+
+// site is the whole site, as page is the page: its routes and the
+// addresses of their pages, as Shugo made them. Whoever reads the addresses
+// of a route is computed again when the route gets a page or loses one.
+export const site = Object.freeze({
+  // routes lists the routes of the site that give its pages and its files:
+  // { route, file, count }, in the order of their routes. route and file
+  // come from the files of the project. count is how many pages the route
+  // has: it is read of the addresses of its pages, as paths(route) reads
+  // them. The page for missing addresses and the SPAs are not among them.
+  routes() {
+    listing("site.routes()");
+    return listed().map((index) => {
+      const route = skeleton.routes[index];
+      return Object.freeze({
+        route: route.pattern,
+        file: skeleton.files[route.file].path,
+        get count() {
+          return current.listOf(index, "site.routes()").length;
+        },
+      });
+    });
   },
-  get status() {
-    return pageNow("page.status").path === "/404" ? 404 : 200;
+
+  // paths lists the pages of a route, named as routes() names it:
+  // { path, params }, in the order of their addresses. getStaticPaths may
+  // read the paths of another route: Shugo lists that route first.
+  paths(pattern) {
+    listing("site.paths()");
+    const index = named(pattern);
+    const route = skeleton.routes[index];
+    return current.listOf(index, "site.paths()").map((path) => Object.freeze({ path, params: Object.freeze(parameters(route, path)) }));
   },
 });
+
+// listing makes sure that something is computed when the routes or the
+// paths are asked for: whoever reads them is computed again when they change.
+function listing(what) {
+  if (present === null) throw new Error(`${what} is asked while nothing is computed: ask in a page, a component, GET or getStaticPaths, or in a function they call, not at the top of a module`);
+}
+
+// listed returns the routes site.routes() tells of, by their numbers.
+function listed() {
+  const out = [];
+  for (let index = 0; index < skeleton.routes.length; index++) {
+    if (listable(skeleton.routes[index])) out.push(index);
+  }
+  return out.sort((a, b) => byCodePoints(skeleton.routes[a].pattern, skeleton.routes[b].pattern));
+}
+
+// listable tells whether site.routes() tells of a route: not the page for
+// missing addresses, which is shown at any of them, nor an SPA, whose
+// screens open at addresses nobody lists ahead.
+function listable(route) {
+  return route.spa === undefined && !(route.extension === undefined && route.pattern === "/404");
+}
+
+// named finds a route that site.routes() tells of by its pattern.
+function named(pattern) {
+  const index = skeleton.routes.findIndex((route) => route.pattern === pattern);
+  if (index >= 0 && listable(skeleton.routes[index])) return index;
+  const names = listed().map((one) => skeleton.routes[one].pattern);
+  const shown = names.length > 12 ? names.slice(0, 12).join(", ") + ", …" : names.join(", ");
+  const what = typeof pattern === "string" ? JSON.stringify(pattern) : describe(pattern);
+  let why = "the site has no such route";
+  if (index >= 0) why = skeleton.routes[index].spa ? `${pattern} is an SPA, whose screens open at addresses nobody lists ahead` : `${pattern} is the page for missing addresses, shown at any of them`;
+  throw new Error(`site.paths(${what}): ${why}; site.routes() names the routes as their files do: ${shown}`);
+}
 
 // pageNow returns the page being computed.
 function pageNow(what) {
@@ -536,56 +642,172 @@ function describe(value) {
 // ---------------------------------------------------------------------------
 // The run
 
+// waitForList is thrown by site.paths() in a getStaticPaths that reads the
+// paths of a route listed in the same request and not listed yet. The list
+// waits: it is made again once that route is listed.
+const waitForList = new Error("getStaticPaths waits for the paths of another route: Shugo lists it again once that route is listed");
+
+// circle tells which routes wait for each other's paths, by the route each
+// of the waiting ones waits for.
+function circle(waiting, waits) {
+  const way = [waiting[0]];
+  for (let next = waits.get(waiting[0]); next !== undefined && !way.includes(next); next = waits.get(next)) way.push(next);
+  const said = way.map((index, at) => `${at === 0 ? "getStaticPaths of " : "that of "}${skeleton.routes[index].pattern} reads the paths of ${skeleton.routes[waits.get(index)].pattern}`);
+  return `${said.join(", ")}: a list of pages cannot wait for itself`;
+}
+
+// byCodePoints orders texts as the Go side orders them: by their code
+// points, as their bytes in UTF-8 go.
+function byCodePoints(a, b) {
+  const length = Math.min(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    let x = a.charCodeAt(i);
+    let y = b.charCodeAt(i);
+    if (x === y) continue;
+    // A surrogate stands for a code point past every unit of UTF-16 there is.
+    if (x >= 0xd800) x += x < 0xe000 ? 0x2000 : -0x800;
+    if (y >= 0xd800) y += y < 0xe000 ? 0x2000 : -0x800;
+    return x - y;
+  }
+  return a.length - b.length;
+}
+
+// The run, once it answers requests: site.routes() and site.paths() ask it.
+let current = null;
+
 class Run {
-  constructor(modules, send) {
+  constructor(modules, send, receive) {
     this.modules = modules; // Map of file number → module
     this.send = send;
-    this.files = new Map(site.files.map((file, number) => [file.path, number]));
+    this.receive = receive;
+    this.files = new Map(skeleton.files.map((file, number) => [file.path, number]));
     this.pages = new Map(); // address → the route that has the page, once the pages are listed
-    this.spas = site.routes.filter((route) => route.spa?.below); // those whose addresses go on below their own
+    this.spas = skeleton.routes.filter((route) => route.spa?.below); // those whose addresses go on below their own
     this.batch = [];
     this.batchSize = 0;
+    // The lists of pages the Go side told of, by route: they hold until
+    // pages are listed again.
+    this.lists = new Map();
+    // While pages are listed: the routes being listed, those of them that
+    // are, the routes whose lists were read meanwhile, and the route a
+    // getStaticPaths waits for, by the route it lists.
+    this.now = null;
   }
 
   // list finds the pages of routes: of the ones named, or of all. Every
   // route says which pages it has, and what it read from the data to know.
   // Among the routes listed together, a route that names more of an address
-  // comes earlier and takes it. An address a route gives twice is one page,
-  // as in SvelteKit: the page is computed from its address alone.
+  // takes it. An address a route gives twice is one page, as in SvelteKit:
+  // the page is computed from its address alone.
+  //
+  // A getStaticPaths may read the pages of another route of those listed
+  // together: it waits until that route is listed, and is listed in a round
+  // after it. Routes that wait for each other cannot be listed.
   list(wanted) {
-    const routes = wanted.length > 0 ? wanted : site.routes.map((_, index) => index);
+    const routes = wanted.length > 0 ? wanted : skeleton.routes.map((_, index) => index);
     for (const [path, index] of this.pages) if (routes.includes(index)) this.pages.delete(path);
+    this.lists.clear();
+    this.now = { listing: new Set(routes), done: new Set(), read: new Set(), waits: new Map() };
     let shadowed = 0;
-    let lines = [];
-    for (const index of routes) {
-      const route = site.routes[index];
-      if (route === undefined) throw new Error(`the shugo command asked for the pages of route ${index}, which this project's compiled code does not have: build the project again`);
-      const reads = new Reads();
-      try {
-        for (const entry of computing({ reads, page: null, route, record: null }, () => entries(route, this.modules.get(route.file)))) {
-          const path = address(route, entry.params);
-          for (const { pattern, file } of this.spas) {
-            if (path.startsWith(pattern + "/")) throw new Error(`getStaticPaths of ${route.pattern} returned the page ${path}, and the addresses below ${pattern} belong to the SPA ${site.files[file].path}`);
+    try {
+      for (let round = routes; round.length > 0; ) {
+        const later = [];
+        for (const index of round) {
+          const route = skeleton.routes[index];
+          if (route === undefined) throw new Error(`the shugo command asked for the pages of route ${index}, which this project's compiled code does not have: build the project again`);
+          const reads = new Reads();
+          this.now.waiting = false;
+          let found;
+          try {
+            found = computing({ reads, page: null, route, listing: index, record: null }, () => entries(route, this.modules.get(route.file)));
+          } catch (error) {
+            if (!this.now.waiting) throw placed(error, `getStaticPaths of ${skeleton.files[route.file].path}`);
           }
-          const taken = this.pages.get(path);
-          if (taken === index) continue;
-          if (taken !== undefined && taken < index) {
-            shadowed++;
+          // It read the pages of a route not listed yet: whatever it made of
+          // that, it is listed again later.
+          if (this.now.waiting) {
+            later.push(index);
             continue;
           }
-          this.pages.set(path, index);
-          if (lines.push(index + "\x02" + path) === 4096) {
-            this.send("P", lines.join("\x03"));
-            lines = [];
+          try {
+            for (const entry of found) {
+              const path = address(route, entry.params);
+              for (const { pattern, file } of this.spas) {
+                if (path.startsWith(pattern + "/")) throw new Error(`getStaticPaths of ${route.pattern} returned the page ${path}, and the addresses below ${pattern} belong to the SPA ${skeleton.files[file].path}`);
+              }
+              const taken = this.pages.get(path);
+              if (taken === index) continue;
+              if (taken !== undefined && taken < index) {
+                shadowed++;
+                continue;
+              }
+              if (taken !== undefined && this.now.listing.has(taken)) {
+                // A route listed earlier in this request, which names less of
+                // the address, gave it: this one takes it.
+                if (this.now.read.has(taken)) throw new Error(`getStaticPaths of ${route.pattern} gives ${path}, and takes it from ${skeleton.routes[taken].pattern}, whose paths were read already while the pages were listed: a route whose getStaticPaths reads site.paths() cannot take the addresses of other routes`);
+                shadowed++;
+              }
+              this.pages.set(path, index);
+            }
+          } catch (error) {
+            throw placed(error, `getStaticPaths of ${skeleton.files[route.file].path}`);
           }
+          this.now.done.add(index);
+          this.send("G", index + "\x02" + reads.text());
         }
-      } catch (error) {
-        throw placed(error, `getStaticPaths of ${site.files[route.file].path}`);
+        if (later.length === round.length) throw new Error(circle(later, this.now.waits));
+        round = later;
       }
-      this.send("G", index + "\x02" + reads.text());
+      // The pages are told once all of them are found: a route listed in a
+      // later round may take an address from one listed before.
+      let lines = [];
+      for (const [path, index] of this.pages) {
+        if (!this.now.listing.has(index)) continue;
+        if (lines.push(index + "\x02" + path) === 4096) {
+          this.send("P", lines.join("\x03"));
+          lines = [];
+        }
+      }
+      if (lines.length > 0) this.send("P", lines.join("\x03"));
+    } finally {
+      this.now = null;
+      this.lists.clear();
     }
-    if (lines.length > 0) this.send("P", lines.join("\x03"));
     return { shadowed };
+  }
+
+  // listOf returns the addresses of the pages of a route, in order, and
+  // notes that the computation running now read them. Listing pages, they
+  // are what this side found if the route is listed in the same request;
+  // a getStaticPaths that reads the pages of a route still to be listed
+  // waits for it. Otherwise the Go side tells them.
+  listOf(index, what) {
+    const now = this.now;
+    if (now !== null && present?.listing !== undefined) {
+      const reading = present.listing;
+      if (reading === index) throw new Error(`${what} in getStaticPaths of ${skeleton.routes[index].pattern} reads the paths of its own route: getStaticPaths says which paths there are, so they are not known yet`);
+      if (now.listing.has(index) && !now.done.has(index)) {
+        now.waiting = true;
+        now.waits.set(reading, index);
+        throw waitForList;
+      }
+    }
+    readList(index);
+    if (now !== null && now.listing.has(index)) {
+      now.read.add(index);
+      const paths = [];
+      for (const [path, route] of this.pages) if (route === index) paths.push(path);
+      return paths.sort(byCodePoints);
+    }
+    let paths = this.lists.get(index);
+    if (paths === undefined) {
+      this.send("W", String(index));
+      const answer = this.receive();
+      if (answer?.kind !== "W") throw new Error("the shugo command did not tell the pages of a route: build the project again");
+      paths = answer.text === "" ? [] : answer.text.split("\x03");
+      this.lists.set(index, paths);
+    }
+    return paths;
   }
 
   // compute computes the units the Go side named, several at a time. A unit
@@ -609,7 +831,7 @@ class Run {
       try {
         this.page(name, Number(route));
       } catch (error) {
-        throw placed(error, `the page ${name} (${site.files[site.routes[Number(route)]?.file]?.path})`);
+        throw placed(error, `the page ${name} (${skeleton.files[skeleton.routes[Number(route)]?.file]?.path})`);
       }
     }
     this.flush();
@@ -644,7 +866,7 @@ class Run {
   // The parameters are read from the address: what getStaticPaths wrote as a
   // number is a text there.
   page(path, index) {
-    const route = site.routes[index];
+    const route = skeleton.routes[index];
     if (route === undefined) throw new Error(`the page ${path} was asked for under route ${index}, which this project's compiled code does not have: build the project again`);
     const record = new Record("p", path, index);
     const page = this.pageOf({ "@route": index, "@path": path });
@@ -655,7 +877,7 @@ class Run {
   // file computes a file that a module among the pages gives: the text its
   // function GET returns, the one block of the record.
   file(record, route) {
-    const path = site.files[route.file].path;
+    const path = skeleton.files[route.file].path;
     const { GET } = this.modules.get(route.file);
     if (typeof GET !== "function") throw new Error(`${path} gives the file ${record.key}, so it must export the function GET, which returns the text of the file: export function GET() { return "…" }`);
     const text = GET(noArguments("GET", 'import { query, page } from "shugo" at the top of the module, and read page.params and page.url'));
@@ -680,9 +902,9 @@ class Run {
     const path = props["@path"];
     delete props["@route"];
     delete props["@path"];
-    const route = site.routes[index];
+    const route = skeleton.routes[index];
     if (route === undefined || typeof path !== "string") throw new Error(`a block of the page ${path} under route ${index}, which this project's compiled code does not have: build the project again`);
-    return { params: Object.freeze(parameters(route, path)), path, route, origin: site.origin, url: undefined };
+    return { params: Object.freeze(parameters(route, path)), path, route, url: undefined };
   }
 
   // around computes a page into the record, and names its layouts. A layout
@@ -691,11 +913,11 @@ class Run {
   // page. Then a change of what the layout reads computes the layout and
   // not the pages, and a change of a page computes the page alone.
   around(record, index) {
-    const route = site.routes[index];
+    const route = skeleton.routes[index];
     const compiled = components.get(route.file);
     let top = record.render(($$renderer) => compiled($$renderer, {}), "");
     for (let i = route.layouts.length - 1; i >= 0; i--) {
-      const file = site.files[route.layouts[i]];
+      const file = skeleton.files[route.layouts[i]];
       const props = file.shared ? {} : { "@route": index, "@path": record.key };
       const use = record.block();
       use.shared = nameOf(file.path, props, Object.keys(props), ["children"]);
@@ -904,7 +1126,7 @@ export async function run(modules) {
   const { send, receive } = wire;
 
   try {
-    site = JSON.parse(readFileSync(new URL("./site.json", import.meta.url), "utf8"));
+    skeleton = JSON.parse(readFileSync(new URL("./site.json", import.meta.url), "utf8"));
     if (process.env.SHUGO_DATA) {
       data = await open(process.env.SHUGO_DATA, {
         declare: (number, spec) => send("S", number + "\x02" + spec),
@@ -918,7 +1140,7 @@ export async function run(modules) {
         },
       });
     }
-    const run = new Run(new Map(modules), send);
+    const run = (current = new Run(new Map(modules), send, receive));
     if (process.env.SHUGO_SEARCH === "1") send("A", "");
     for (let request = receive(); request !== null && request.kind !== "Q"; request = receive()) {
       switch (request.kind) {

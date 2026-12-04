@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/project"
@@ -43,6 +44,9 @@ import (
 //	                                   by \x02; the answer is waited for
 //	J  default search result       J  a search declaration, during startup or evaluation
 //	E  a search error              A  ready to receive the first command (search builds)
+//	W  the addresses of the pages   W  the pages of a route are wanted: its
+//	   of the route, in order,         number; the answer is waited for
+//	   split by \x03
 //	                                D  the request is done: what it has to add
 type wire struct {
 	asks    io.Writer
@@ -106,6 +110,20 @@ func (w *wire) ask(kind byte, body []byte, k *keeper, got func(kind byte, body [
 			}
 		case 'J':
 			if err := w.searchReply(body); err != nil {
+				return nil, err
+			}
+		case 'W':
+			// The project's code waits for the pages of a route, as they are
+			// now: see keeper.listOf.
+			route, err := strconv.Atoi(string(body))
+			if err != nil || route < 0 || route >= len(k.site.Routes) {
+				return nil, errorf("a request for the pages of route %q, which the site does not have", body)
+			}
+			paths, err := k.listOf(route)
+			if err != nil {
+				return nil, err
+			}
+			if err := w.send('W', []byte(strings.Join(paths, "\x03"))); err != nil {
 				return nil, err
 			}
 		case 'I':

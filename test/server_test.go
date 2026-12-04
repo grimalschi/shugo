@@ -52,6 +52,7 @@ func serveSite(t testing.TB, s *site) *httptest.Server {
 	ts := httptest.NewServer(&server.Server{
 		Pages:  s.pages,
 		Root:   s.root,
+		Origin: publishedAt,
 		Failed: func(err error) { t.Error(err) },
 	})
 	t.Cleanup(ts.Close)
@@ -213,10 +214,10 @@ func TestServerSeesUpdates(t *testing.T) {
 	}
 }
 
-// export writes the site into the folder out.
+// export writes the site into the folder out, as published at publishedAt.
 func (s *site) export(out string) server.Exported {
 	s.t.Helper()
-	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out, "")
+	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out, publishedAt)
 	if err != nil {
 		s.t.Fatal(err)
 	}

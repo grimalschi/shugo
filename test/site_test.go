@@ -151,10 +151,14 @@ func (s *site) update() *evaluate.Report {
 	return report
 }
 
+// publishedAt is the address the pages of a test site are shown at: where
+// a page writes the address of the site, as page.url does, it stands.
+const publishedAt = "https://shop.example"
+
 // page returns the HTML of a page.
 func (s *site) page(address string) string {
 	s.t.Helper()
-	page, err := s.pages.Render(nil, address)
+	page, err := s.pages.RenderAt(nil, address, publishedAt)
 	if err != nil {
 		s.t.Fatalf("page %s: %v", address, err)
 	}
@@ -166,7 +170,7 @@ func (s *site) page(address string) string {
 
 func (s *site) has(address string) bool {
 	s.t.Helper()
-	page, err := s.pages.Render(nil, address)
+	page, err := s.pages.RenderAt(nil, address, publishedAt)
 	if err != nil {
 		s.t.Fatalf("page %s: %v", address, err)
 	}

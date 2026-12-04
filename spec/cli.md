@@ -59,7 +59,7 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 
 ### Publication origin
 
-Set the origin when serving or exporting a build. The same build can supply absolute URLs for several domains. An origin consists of `http://` or `https://`, a hostname, and an optional port.
+Set the origin when serving or exporting a build. The same build can supply absolute URLs for several domains: pages write them with `page.url`, and Shugo fills the origin in. An origin consists of `http://` or `https://`, a hostname, and an optional port.
 
 ```sh
 shugo serve -site https://shop.example.com ./shop

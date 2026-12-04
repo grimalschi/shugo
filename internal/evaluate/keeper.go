@@ -84,6 +84,17 @@ type keeper struct {
 
 	shows   edges
 	was, is content
+
+	// Which pages the routes have, as the project's code reads it with
+	// site.routes and site.paths of shugo: see listOf. whole are the pages of every
+	// route, when the run listed all of them, and lists the same by route,
+	// made when it is first asked for. Otherwise the store has the pages as
+	// they were, and moved the pages a route gave in this run that the store
+	// does not have under it: a new page, or one it took from a less exact
+	// route. A page a route stopped giving is gone from the store at once.
+	whole []listed
+	lists map[int][]string
+	moved map[string]int
 }
 
 // met is a shared block as the run found it in the store, or made it.
@@ -109,7 +120,63 @@ func newKeeper(site *skeleton.Site, u *store.Update, report *Report, limit int) 
 		shows: edges{update: u},
 		was:   content{},
 		is:    content{},
+		moved: map[string]int{},
 	}, nil
+}
+
+// listOf returns the addresses of the pages a route has now, in the order
+// of their bytes. In a run that lists only some routes, a route keeps the
+// pages it had, less those it gave up, and with those it got.
+func (k *keeper) listOf(route int) ([]string, error) {
+	if k.whole != nil {
+		if k.lists == nil {
+			k.lists = map[int][]string{}
+			for _, page := range k.whole {
+				k.lists[page.route] = append(k.lists[page.route], page.path)
+			}
+			for _, paths := range k.lists {
+				sort.Strings(paths)
+			}
+		}
+		return k.lists[route], nil
+	}
+	paths, err := k.pagesOf(route)
+	sort.Strings(paths)
+	return paths, err
+}
+
+// pagesOf returns the addresses of the pages a route has now, in no order,
+// in a run that lists only some routes: see listOf.
+func (k *keeper) pagesOf(route int) ([]string, error) {
+	var paths []string
+	err := k.update.RoutePages(route, func(path string) {
+		if owner, moved := k.moved[path]; !moved || owner == route {
+			paths = append(paths, path)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	for path, owner := range k.moved {
+		if owner != route {
+			continue
+		}
+		if kept, known, err := k.update.PageKept(path); err != nil {
+			return nil, err
+		} else if !known || kept.Route != route {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
+
+// ownerOf tells which route has a page now: see listOf.
+func (k *keeper) ownerOf(path string) (route int, has bool, err error) {
+	if route, moved := k.moved[path]; moved {
+		return route, true, nil
+	}
+	kept, known, err := k.update.PageKept(path)
+	return kept.Route, known, err
 }
 
 // clear drops the records of another compiled project.

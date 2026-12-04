@@ -22,47 +22,47 @@ const publicationDocument = `
 
 const publicationPages = `
 -- shugo.json --
-{"site": "https://legacy.example", "database": "data/shop.db"}
+{"database": "data/shop.db"}
 ` + publicationDocument + `
 -- src/pages/+layout.svelte --
 <script>
-  import { origin, page } from "shugo"
+  import { page } from "shugo"
   let { children } = $props()
 </script>
-<svelte:head><link rel="canonical" href={origin + page.pathname} /></svelte:head>
+<svelte:head><link rel="canonical" href={page.url.href} /></svelte:head>
 {@render children()}
 -- src/pages/index.svelte --
 <script>
-  import { origin, query } from "shugo"
+  import { page, query } from "shugo"
   const { note } = query("messages").first()
   const search = new URLSearchParams({ size: "1", color: "2" }).toString()
   const structuredData = JSON.stringify({
     "@context": "https://schema.org",
     "@type": "WebPage",
-    url: origin + "/",
+    url: new URL("/", page.url).href,
     description: note
   }).replace(/</g, "\\u003c")
 </script>
 <svelte:head>
   {@html '<script type="application/ld+json">' + structuredData + '</script>'}
 </svelte:head>
-<a href="{origin}/offers?{search}">Offers</a>
-<p>Published at {origin}</p>
+<a href={new URL("/offers?" + search, page.url).href}>Offers</a>
+<p>Published at {page.url.origin}</p>
 <p data-note={note}>{note}</p>
 <p data-literal="%shugo.origin%"></p>
 -- src/pages/café.svelte --
 <h1>Café</h1>
 -- src/pages/sitemap.xml.ts --
-import { origin, query } from "shugo"
+import { page, query } from "shugo"
 export function GET(): string {
   const paths: string[] = [encodeURI("/café"), "/offers?size=1&amp;color=2"]
   const { note } = query("messages").first()
-  return ` + "`" + `<urlset>${paths.map(path => ` + "`" + `<loc>${origin}${path}</loc>` + "`" + `).join("")}<note>${note}</note></urlset>` + "`" + `
+  return ` + "`" + `<urlset>${paths.map(path => ` + "`" + `<loc>${page.url.origin}${path}</loc>` + "`" + `).join("")}<note>${note}</note></urlset>` + "`" + `
 }
 -- src/pages/robots.txt.js --
-import { origin } from "shugo"
+import { page } from "shugo"
 export function GET() {
-  return ` + "`" + `User-agent: *\nSitemap: ${origin}/sitemap.xml?size=1&color=2\n` + "`" + `
+  return ` + "`" + `User-agent: *\nSitemap: ${new URL("/sitemap.xml?size=1&color=2", page.url).href}\n` + "`" + `
 }
 -- src/pages/offer.json.ts --
 import { query } from "shugo"
@@ -78,9 +78,9 @@ export function GET() {
   return ` + "`" + `${query("messages").first().note} %shugo.origin%` + "`" + `
 }
 -- src/lib/links.ts --
-import { origin } from "shugo"
+import { page } from "shugo"
 export function siteURL(path: string): string {
-  return origin + path
+  return new URL(path, page.url).href
 }
 `
 
@@ -270,4 +270,33 @@ export function GET() { return "User-agent: *" }
 			}
 		}
 	})
+}
+
+// page.url is the address of the page on the published site. Its parts that
+// the address of the site holds are not known while the page is computed,
+// and a page has no query: reading them is a mistake that says so.
+func TestPageURLMistakes(t *testing.T) {
+	page := func(script, markup string) string {
+		return "-- src/pages/index.svelte --\n<script>\nimport { page } from \"shugo\"\n" + script + "\n</script>\n" + markup
+	}
+	cases := []struct{ name, files, want string }{
+		{"the host", page("", "<p>{page.url.host}</p>"), "page.url.host is a part of the address of the site"},
+		{"the protocol", page("", "<p>{page.url.protocol}</p>"), "page.url.protocol is a part of the address of the site"},
+		{"the query", page("const q = page.url.searchParams.get(\"q\")", "<p>{q}</p>"), "page.url.searchParams belongs to a request"},
+		{"a change", page("page.url.pathname = \"/other\"", "<p>x</p>"), "page.url.pathname cannot be changed"},
+		{"the address in a title", page("", "<svelte:head><title>{page.url.href}</title></svelte:head>"), "the address of the site cannot be used in <title>"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := newSite(t, c.files).tryBuild()
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("\n got: %v\nwant: %s", err, c.want)
+			}
+		})
+	}
+
+	// The rest of it is the address on the site.
+	s := newSite(t, page("const other = new URL(\"/b?x=1\", page.url)", "<p>{page.url.pathname} {page.url.href} {page.url.origin} {other.href} {JSON.stringify({ at: page.url })}</p>"))
+	s.build()
+	expect(t, s.page("/"), `<p>/ https://shop.example/ https://shop.example https://shop.example/b?x=1 {"at":"https://shop.example/"}</p>`)
 }

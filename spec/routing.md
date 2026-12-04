@@ -60,20 +60,22 @@ The `.ts` or `.js` module in `src/pages/` gives the site file type which is in t
 
 ```ts
 // src/pages/sitemap.xml.ts
-import { origin, query } from "shugo"
+import { page, site } from "shugo"
 
 export function GET() {
-  const products = query("products").select("slug").order("slug").all()
-  const urls = products.map((p) => `<url><loc>${origin}/products/${encodeURIComponent(p.slug)}</loc></url>`)
+  const urls = site.routes()
+    .filter((r) => r.file.endsWith(".svelte"))   // pages, not files such as robots.txt
+    .flatMap((r) => site.paths(r.route))
+    .map((p) => `<url><loc>${new URL(p.path, page.url).href.replaceAll("&", "&amp;")}</loc></url>`)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
 }
 ```
 
-- `GET` receives no arguments and returns the file text synchronously. Read data with `query`. Import `origin` from `shugo` to write absolute site URLs. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
-- What `GET` has read from the database is tracked like a page: the file is calculated again when the lines it has read are changed. The site map above reads the addresses of goods, so the new price does not calculate it, and the new product calculates.
+- `GET` receives no arguments and returns the file text synchronously. Read data with `query`, and the pages of the site with `site.routes()` and `site.paths()`: see [The routes and paths of the site](authoring.md#the-routes-and-paths-of-the-site). `page.url` holds the address of the site, for absolute URLs: see [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
+- What `GET` has read is tracked like a page: the file is calculated again when the lines it has read are changed, or a route whose pages it read gets a page or loses one. The site map above reads the pages, so a new price of a product does not calculate it, and a new product calculates.
 - The file with the option exports `getStaticPaths` as a page.
-- Shugo writes the returned text and fills its authored origin placeholders. Escape interpolated XML values yourself.
+- Shugo writes the returned text and fills the address of the site in where `page.url` put it. Escape interpolated XML values yourself.
 - The server responds with an extension type, as for files from `public/`: `.xml` — `text/xml`, `.json` — `application/json`, `.txt` — `text/plain`. Export writes the file under its address: `sitemap.xml`, `api/jug.json`.
 - The module without the type in the name, `data.ts`, is an assembly error: the code that is imported is put into `src/lib/` or called with `_`.
 - There are no layouts in the file.

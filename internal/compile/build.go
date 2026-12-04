@@ -127,11 +127,8 @@ func Build(p *project.Project) (*Result, error) {
 		return nil, err
 	}
 	site := &skeleton.Site{
-		Origin: p.Config.Site, Redirects: p.Config.Redirects, Routes: routes, Shell: shell, Assets: []string{},
+		Redirects: p.Config.Redirects, Routes: routes, Shell: shell, Assets: []string{},
 		Search: bundled.search,
-	}
-	if site.Origin == "" {
-		site.Origin = "http://localhost"
 	}
 	// What works only in a browser does nothing in a file a page shows. A
 	// file an island or an SPA shows too, by any chain of imports, is left
@@ -308,8 +305,10 @@ type sources struct {
 // takes Svelte from its package, which the package shugo depends on; 8 reads
 // the document from src/document.html; 9 has SPAs, and takes into the code
 // of the pages what they show alone; 15 lets projects use the publication
-// origin in their output. Revision 16 isolates each SPA's assets.
-const sourcesRevision = 16
+// origin in their output. Revision 16 isolates each SPA's assets; 17 gives
+// page its address on the site of the publication, and site the routes and
+// the paths of their pages.
+const sourcesRevision = 17
 
 // packageFiles tell which packages of npm the project has. The packages
 // that the code of the site imports are bundled with it, and their files
@@ -1212,7 +1211,7 @@ const shugoModule = "shugo:module"
 
 // shugoExports is the module shugo: what the code of a project imports. Its
 // types are npm/shugo/index.d.ts, which the package shugo gives a project.
-const shugoExports = "export { query, paginate, page, origin } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
+const shugoExports = "export { query, paginate, page, site } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
 
 // svelteServer is svelte/internal/server as the code Svelte compiled takes it.
 const svelteServer = "shugo:svelte-server"
