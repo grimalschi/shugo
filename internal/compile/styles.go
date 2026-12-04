@@ -34,30 +34,36 @@ type stylesheet struct {
 	assets, inputs []string
 }
 
+type styleSet struct {
+	styles []style
+	assets string // directory under Assets, as a slash-separated path
+}
+
 // sheets builds a sheet of each list of them, several at a time: Tailwind is
-// a program that takes its time. Equal lists give one sheet, built once.
-func (b *builder) sheets(lists [][]style) ([]stylesheet, error) {
+// a program that takes its time. Equal lists share a sheet in the same asset directory.
+func (b *builder) sheets(sets []styleSet) ([]stylesheet, error) {
 	type result struct {
 		stylesheet
 		err error
 	}
 	built := map[string]*result{}
-	keys := make([]string, len(lists))
+	keys := make([]string, len(sets))
 	var group sync.WaitGroup
-	for i, list := range lists {
+	for i, set := range sets {
 		var key strings.Builder
-		for _, one := range list {
+		fmt.Fprintf(&key, "%q\n", set.assets)
+		for _, one := range set.styles {
 			fmt.Fprintf(&key, "%q %q %q\n", one.path, one.from, one.text)
 		}
 		keys[i] = key.String()
 		if built[keys[i]] == nil {
 			r := &result{}
 			built[keys[i]] = r
-			group.Go(func() { r.stylesheet, r.err = b.styles(list, strconv.Itoa(i)) })
+			group.Go(func() { r.stylesheet, r.err = b.styles(set, strconv.Itoa(i)) })
 		}
 	}
 	group.Wait()
-	out := make([]stylesheet, len(lists))
+	out := make([]stylesheet, len(sets))
 	for i, key := range keys {
 		if built[key].err != nil {
 			return nil, built[key].err
@@ -69,8 +75,9 @@ func (b *builder) sheets(lists [][]style) ([]stylesheet, error) {
 
 // styles builds the sheet and records its public assets and source inputs.
 // work names a folder for the files of Tailwind.
-func (b *builder) styles(sheets []style, work string) (stylesheet, error) {
+func (b *builder) styles(set styleSet, work string) (stylesheet, error) {
 	var out stylesheet
+	sheets := set.styles
 	if len(sheets) == 0 {
 		return out, nil
 	}
@@ -123,7 +130,7 @@ func (b *builder) styles(sheets []style, work string) (stylesheet, error) {
 		LegalComments:    api.LegalCommentsNone,
 		Loader:           assetLoaders,
 		AssetNames:       "[name].[hash]",
-		PublicPath:       strings.TrimSuffix(AssetsURL, "/"),
+		PublicPath:       strings.TrimSuffix(AssetsURL+set.assets, "/"),
 		Charset:          api.CharsetUTF8,
 	})
 	if len(result.Errors) > 0 {
@@ -144,11 +151,11 @@ func (b *builder) styles(sheets []style, work string) (stylesheet, error) {
 			continue
 		}
 		// A font or a picture the style sheets point at.
-		name := filepath.Base(file.Path)
+		name := filepath.Join(filepath.FromSlash(set.assets), filepath.Base(file.Path))
 		if err := writeHashedFile(b.project.Path(project.Output, Assets, name), file.Contents); err != nil {
 			return out, err
 		}
-		out.assets = append(out.assets, name)
+		out.assets = append(out.assets, filepath.ToSlash(name))
 	}
 	return out, nil
 }

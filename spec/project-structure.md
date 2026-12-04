@@ -26,7 +26,7 @@ shugo.json       settings
 package.json     dependencies from npm: shugo and what imports the code
 tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
-  document.html  the document every page stands in: <html>, <head>, <body>
+  document.html  the default HTML document with <html>, <head>, and <body>
   pages/         pages and layouts; the location of the file specifies the address;
                  modules like sitemap.xml.ts give files not in HTML;
                  admin.spa/ is a section that lives in the browser alone
@@ -45,7 +45,7 @@ _build/          result of the framework, data.db among it; git is not included
 - The npm package is placed by `bun add date-fns` or `npm install date-fns` and imported by name. What the assembly can't take, she says at the import site: the package is not – `date-fns is not installed: bun add date-fns`; the command is on the project blocking file; the package needs another version of Svelte on its `peerDependencies` or `dependencies` – an error with both versions; the package does not bring JavaScript, such as the `.node` home code – an error with a clue to take the package into one JavaScript. The package that reads the file next to its code doesn't find it -- the package code now in `_build/` -- and falls when you compute with a clue.
 - `src/components/`, `src/lib/` and `src/styles/` are agreements: framework finds files by import, not by folder names.
 - `.svelte` files are only searched in `src/`, except for `node_modules` and hidden folders. Importing a `.svelte` file on the way out of `src/` is an assembly error with a hint of where it belongs. A `.svelte` component of an npm package is imported as its package says and compiled as it is written, with runes or without; only the components the code uses are compiled and count as sources of the build. A module of SvelteKit, `$app/…` or `$lib/…`, is a build error that says Shugo is not SvelteKit.
-- The folder of an SPA, `src/pages/admin.spa/`, holds its screens, their layouts and, in `.ts` and `.js` files, code for the browser. See [SPAs](spas.md).
+- An SPA folder such as `src/pages/admin.spa/` holds screens, browser layouts, and code in `.ts` and `.js` files. It can also hold its own `document.html`. [SPAs](spas.md)
 - Islands can lie next to pages in `src/pages/`. The address is set by the page using the island. For ordinary components, the `_components/` folder will be suitable next to the page.
 - `@/` in import means folder `src/`: `import { price } from "@/lib/shop"`.
 - `public/`, `data/` and `shugo.json` lie at the root, like `static/` and the settings in SvelteKit. `@/` in a file of `data/` means `src/` too, but the tables need nothing of the site.
@@ -73,11 +73,11 @@ All fields are optional. Unknown field is an error.
 | File | What is it |
 | --- | --- |
 | `eval.mjs`, `eval.mjs.map` | the entire JS project for the computation phase, together with the server part of Svelte, and the source map |
-| `site.json` | project framework: files, routes, the screens of SPAs, the document of the pages, link to island styles and programs |
-| `sources.json` | hashes of the build inputs, including `src/document.html`, and the skeleton format, Svelte version, and compiler revision. `shugo update` uses it to detect when a build is required |
+| `site.json` | Site skeleton with files, routes, SPA screens and asset prefixes, document shells, and island programs. |
+| `sources.json` | Hashes of build inputs, including site and SPA documents, plus the skeleton format, Svelte version, and compiler revision. `shugo update` uses it to detect when a build is required. |
 | `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
 | `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
-| `assets/` | collected styles, and the browser modules of islands and SPAs; files of previous builds are not deleted so that the server that still shows their pages finds them |
+| `assets/` | Styles and browser modules, with each SPA's files in `assets/spa/<id>/`. Shugo retains old hashed files for pages from earlier builds. [SPA asset URLs](spas.md#asset-urls) |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
 | `data.db` | the data database of a project with tables in `data/`: what the tables gave, with the journal of its changes |

@@ -2,6 +2,7 @@ package compile
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,8 +41,12 @@ type spa struct {
 	base route.Route
 	// below tells that the addresses below that of the SPA are its own: it
 	// is a folder.
-	below   bool
-	screens []screen // one that names more of an address comes earlier
+	below        bool
+	screens      []screen // one that names more of an address comes earlier
+	assetsPrefix string
+	shell        *skeleton.Shell
+	// document is the hash of the SPA's own document as it was read.
+	document string
 	// code are the files that are shown, each one's place the number the
 	// table knows it by; missing is what is shown at an address without a
 	// screen, by these numbers.
@@ -52,6 +57,7 @@ type spa struct {
 // screen is a screen of an SPA.
 type screen struct {
 	route.Route
+	file string
 	code []int // what is shown, by places in the code of the SPA: its layouts, the outermost first, and itself
 }
 
@@ -81,7 +87,12 @@ func (b *builder) readSpas(found []project.Spa) error {
 				tell(module, "this module exports GET, and the folder of an SPA gives no files of the site: its modules are code for the browser; a file the build makes lies outside of it, as src/pages/api/%s", path.Base(module))
 			}
 		}
-		s := &spa{Spa: one, base: base, below: !strings.HasSuffix(one.Path, project.TemplateExtension)}
+		s := &spa{Spa: one, base: base, below: !strings.HasSuffix(one.Path, project.TemplateExtension), assetsPrefix: spaAssetPrefix(base.Pattern())}
+		if s.below {
+			if err := s.readDocument(b.project); err != nil {
+				return err
+			}
+		}
 		number := map[string]int{}
 		add := func(file string) int {
 			at, known := number[file]
@@ -125,7 +136,7 @@ func (b *builder) readSpas(found []project.Spa) error {
 				missing = file
 				continue
 			}
-			s.screens = append(s.screens, screen{Route: r, code: append(layouts(file), add(file))})
+			s.screens = append(s.screens, screen{Route: r, file: file, code: append(layouts(file), add(file))})
 		}
 		if len(s.screens) == 0 && len(errs) == 0 {
 			tell(one.Path, "an SPA shows screens, and this folder has none: index%s is the one at %s", project.TemplateExtension, base.Pattern())
@@ -148,6 +159,55 @@ func (b *builder) readSpas(found []project.Spa) error {
 	var err error
 	b.beside, err = besideSpas(b.project, b.below)
 	return err
+}
+
+func (s *spa) documentPath() string { return s.Path + "/document.html" }
+
+func (s *spa) readDocument(p *project.Project) error {
+	file := s.documentPath()
+	data, err := os.ReadFile(p.Path(filepath.FromSlash(file)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	shell, err := skeleton.ParseShell(string(data))
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	s.shell, s.document = &shell, digest(data)
+	return nil
+}
+
+// spaAssetPrefix keeps the SPA's entire output under one URL segment. Escape each
+// byte outside the safe set so folders and literal escape text cannot collide.
+func spaAssetPrefix(address string) string {
+	base := strings.TrimPrefix(address, "/")
+	if base == "" {
+		return SPAAssetsURL + "~00/"
+	}
+	const hex = "0123456789abcdef"
+	const maxKey = 180 // leave room below a filesystem's limit for a path component
+	var key strings.Builder
+	for i := range len(base) {
+		c := base[i]
+		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' {
+			key.WriteByte(c)
+		} else {
+			key.WriteByte('~')
+			key.WriteByte(hex[c>>4])
+			key.WriteByte(hex[c&15])
+		}
+	}
+	if key.Len() > maxKey {
+		return fmt.Sprintf("%s~h%x/", SPAAssetsURL, sha256.Sum256([]byte(address)))
+	}
+	return SPAAssetsURL + key.String() + "/"
+}
+
+func (s *spa) assetDir() string {
+	return strings.TrimSuffix(strings.TrimPrefix(s.assetsPrefix, AssetsURL), "/")
 }
 
 // besideSpas returns the addresses of the files of public/ that lie below
@@ -178,10 +238,12 @@ func besideSpas(p *project.Project, below []string) ([]string, error) {
 // skeleton is the route of an SPA as the server knows it.
 func (s *spa) skeleton() skeleton.Route {
 	segments, _ := segmentsOf(s.base)
-	r := skeleton.Route{Pattern: s.base.Pattern(), Segments: segments, Spa: &skeleton.Spa{Below: s.below, Screens: []skeleton.Screen{}}}
+	r := skeleton.Route{Pattern: s.base.Pattern(), Segments: segments, Spa: &skeleton.Spa{
+		Below: s.below, Screens: []skeleton.Screen{}, AssetsPrefix: s.assetsPrefix, Shell: s.shell,
+	}}
 	for _, one := range s.screens {
 		segments, _ := segmentsOf(one.Route)
-		r.Spa.Screens = append(r.Spa.Screens, skeleton.Screen{Pattern: one.Pattern(), Segments: segments})
+		r.Spa.Screens = append(r.Spa.Screens, skeleton.Screen{Pattern: one.Pattern(), Segments: segments, File: one.file})
 	}
 	return r
 }
@@ -204,7 +266,12 @@ func (b *builder) spaRoutes(routes []skeleton.Route, parsed map[int]route.Route,
 		}
 		shapes[s.base.Shape()] = s.Path
 		r := s.skeleton()
-		r.File, r.Layouts = id, b.layoutsAround(s.Path)
+		r.File = id
+		if s.shell == nil {
+			r.Layouts = b.layoutsAround(s.Path)
+		} else {
+			r.Layouts = []int{}
+		}
 		parsed[id] = s.base
 		routes = append(routes, r)
 	}
@@ -234,12 +301,17 @@ func (b *builder) spaRoutes(routes []skeleton.Route, parsed map[int]route.Route,
 
 // spaOutput is what the bundler made of the SPAs.
 type spaOutput struct {
-	places   []string // the markup of the place of every SPA, with what starts it
-	meta     spaMeta
+	bundles  []spaBundle
 	assets   []api.OutputFile
 	sheets   []string // the files of their style sheets, written already
 	files    []string // the files of the project that went into the bundles
 	warnings Errors
+}
+
+type spaBundle struct {
+	place  string // the markup of the place of the SPA, with what starts it
+	inputs metaInputs
+	start  spaCode
 }
 
 // buildSpas bundles the code of the SPAs for the browser and makes the places
@@ -248,11 +320,30 @@ func (b *builder) buildSpas() (*spaOutput, error) {
 	if len(b.spas) == 0 {
 		return nil, nil
 	}
-	entries := []api.EntryPoint{{InputPath: spaStart, OutputPath: "spa"}}
-	for i, s := range b.spas {
-		for at, file := range s.code {
-			entries = append(entries, api.EntryPoint{InputPath: b.project.Path(filepath.FromSlash(file)), OutputPath: fmt.Sprintf("spa-%d-%d", i+1, at+1)})
+	out := &spaOutput{}
+	for _, s := range b.spas {
+		if err := b.bundleSpa(s, out); err != nil {
+			return nil, err
 		}
+	}
+	if err := b.checkScreens(); err != nil {
+		return nil, err
+	}
+	slices.Sort(out.files)
+	out.files = slices.Compact(out.files)
+	slices.SortStableFunc(out.warnings, func(a, b *Error) int { return strings.Compare(a.Path, b.Path) })
+	return out, nil
+}
+
+// bundleSpa keeps every module and file from this SPA in its own graph.
+func (b *builder) bundleSpa(s *spa, out *spaOutput) error {
+	dir := b.project.Path(project.Output, Assets, filepath.FromSlash(s.assetDir()))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	entries := []api.EntryPoint{{InputPath: spaStart, OutputPath: "spa"}}
+	for at, file := range s.code {
+		entries = append(entries, api.EntryPoint{InputPath: b.project.Path(filepath.FromSlash(file)), OutputPath: fmt.Sprintf("spa-%d", at+1)})
 	}
 	compiled := map[string]bool{} // see lazily
 	result := lazily(api.BuildOptions{
@@ -267,11 +358,11 @@ func (b *builder) buildSpas() (*spaOutput, error) {
 		Alias:               map[string]string{"@": b.project.Path(project.Source)},
 		Plugins:             []api.Plugin{b.spaPlugin(compiled)},
 		AbsWorkingDir:       b.project.Root,
-		Outdir:              b.project.Path(project.Output, Assets),
+		Outdir:              dir,
 		EntryNames:          "[name]-[hash]",
 		ChunkNames:          "spa-shared-[hash]",
 		AssetNames:          "spa-file-[name]-[hash]",
-		PublicPath:          strings.TrimSuffix(AssetsURL, "/"),
+		PublicPath:          strings.TrimSuffix(s.assetsPrefix, "/"),
 		Loader:              assetLoaders,
 		MinifyIdentifiers:   true,
 		MinifySyntax:        true,
@@ -282,19 +373,16 @@ func (b *builder) buildSpas() (*spaOutput, error) {
 		LogLevel:            api.LogLevelSilent,
 	}, compiled)
 	if len(result.Errors) > 0 {
-		return nil, b.diagnoseSpas(result.Errors)
+		return b.diagnoseSpas(result.Errors)
 	}
-	if err := b.checkScreens(); err != nil {
-		return nil, err
-	}
-	out := &spaOutput{assets: result.OutputFiles}
-	if err := json.Unmarshal([]byte(result.Metafile), &out.meta); err != nil {
-		return nil, err
+	var meta spaMeta
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return err
 	}
 	for _, message := range result.Warnings {
 		out.warnings = append(out.warnings, b.diagnoseSpas([]api.Message{message})...)
 	}
-	for name := range out.meta.Inputs {
+	for name := range meta.Inputs {
 		if strings.Contains(name, ":") || b.leftOut(name, compiled) {
 			continue
 		}
@@ -305,22 +393,20 @@ func (b *builder) buildSpas() (*spaOutput, error) {
 			}
 		}
 	}
-	slices.Sort(out.files)
-	slices.SortStableFunc(out.warnings, func(a, b *Error) int { return strings.Compare(a.Path, b.Path) })
-	modules := out.meta.modules()
+	modules := meta.modules(s.assetsPrefix)
 	begins, made := modules[spaStart]
 	if !made {
-		return nil, fmt.Errorf("the bundler made nothing of %s", spaStart)
+		return fmt.Errorf("the bundler made nothing of %s", spaStart)
 	}
-	for _, s := range b.spas {
-		table, err := b.spaTable(s, modules, begins)
-		if err != nil {
-			return nil, err
-		}
-		out.places = append(out.places, `<div data-shugo-spa style="display:contents"></div><script type="application/json" data-shugo-screens>`+table+
-			`</script><script type="module" src="`+begins.url+`"></script>`)
+	table, err := b.spaTable(s, modules, begins)
+	if err != nil {
+		return err
 	}
-	return out, nil
+	place := `<div data-shugo-spa style="display:contents"></div><script type="application/json" data-shugo-screens>` + table +
+		`</script><script type="module" src="` + begins.url + `"></script>`
+	out.bundles = append(out.bundles, spaBundle{place: place, inputs: meta.Inputs, start: begins})
+	out.assets = append(out.assets, result.OutputFiles...)
+	return nil
 }
 
 // spaStart is the module the document of an SPA starts.
@@ -335,14 +421,14 @@ func (b *builder) routeOf(routes []skeleton.Route, i int) *skeleton.Route {
 // order they apply: those of the layouts above it, which the code of the
 // pages has, and those that its files and the components they show import
 // and write. A sheet of both applies once.
-func (b *builder) spaStyles(routes []skeleton.Route, out *spaOutput, pages *bundled) [][]style {
-	var lists [][]style
+func (b *builder) spaStyles(routes []skeleton.Route, out *spaOutput, pages *bundled) []styleSet {
+	var sets []styleSet
 	for i, s := range b.spas {
 		var above []string
 		for _, layout := range b.routeOf(routes, i).Layouts {
 			above = append(above, b.paths[layout])
 		}
-		inside := b.stylesIn(out.meta.Inputs, func(name string) (style, bool) {
+		inside := b.stylesIn(out.bundles[i].inputs, func(name string) (style, bool) {
 			part := b.browserPartOf(name)
 			if part == nil || part.code.CSS == "" {
 				return style{}, false
@@ -350,31 +436,32 @@ func (b *builder) spaStyles(routes []skeleton.Route, out *spaOutput, pages *bund
 			return style{text: part.code.CSS, from: name}, true
 		}, s.code...)
 		seen := map[style]bool{}
-		lists = append(lists, slices.DeleteFunc(append(pages.stylesOf(above...), inside...), func(one style) bool {
+		styles := slices.DeleteFunc(append(pages.stylesOf(above...), inside...), func(one style) bool {
 			one.text = "" // a component has the same styles wherever it is shown
 			again := seen[one]
 			seen[one] = true
 			return again
-		}))
+		})
+		sets = append(sets, styleSet{styles: styles, assets: s.assetDir()})
 	}
-	return lists
+	return sets
 }
 
 // spaHeads makes what the heads of the documents of SPAs link: the style
 // sheet of each, in place of that of the pages, and the code they start with.
 // Search engines find nothing in such a document to show.
 func (b *builder) spaHeads(routes []skeleton.Route, out *spaOutput, sheets []stylesheet) error {
-	var preload strings.Builder
-	for _, needed := range out.meta.modules()[spaStart].needs {
-		fmt.Fprintf(&preload, `<link rel="modulepreload" href="%s">`, needed)
-	}
 	for i, built := range sheets {
+		var preload strings.Builder
+		for _, needed := range out.bundles[i].start.needs {
+			fmt.Fprintf(&preload, `<link rel="modulepreload" href="%s">`, needed)
+		}
 		out.files = append(out.files, built.inputs...)
 		out.sheets = append(out.sheets, built.assets...)
 		link := ""
 		if len(bytes.TrimSpace(built.sheet)) > 0 {
-			name := "spa." + digest(built.sheet)[:10] + ".css"
-			if err := writeHashedFile(b.project.Path(project.Output, Assets, name), built.sheet); err != nil {
+			name := b.spas[i].assetDir() + "/spa." + digest(built.sheet)[:10] + ".css"
+			if err := writeHashedFile(b.project.Path(project.Output, Assets, filepath.FromSlash(name)), built.sheet); err != nil {
 				return err
 			}
 			out.sheets = append(out.sheets, name)
@@ -406,13 +493,13 @@ type spaCode struct {
 }
 
 // modules returns what the bundler made, by the files it made it of.
-func (m *spaMeta) modules() map[string]spaCode {
+func (m *spaMeta) modules(prefix string) map[string]spaCode {
 	out := map[string]spaCode{}
 	for file, output := range m.Outputs {
 		if output.EntryPoint == "" {
 			continue
 		}
-		code := spaCode{url: AssetsURL + path.Base(file)}
+		code := spaCode{url: prefix + path.Base(file)}
 		seen := map[string]bool{file: true}
 		var visit func(file string)
 		visit = func(file string) {
@@ -421,7 +508,7 @@ func (m *spaMeta) modules() map[string]spaCode {
 					continue
 				}
 				seen[imported.Path] = true
-				code.needs = append(code.needs, AssetsURL+path.Base(imported.Path))
+				code.needs = append(code.needs, prefix+path.Base(imported.Path))
 				visit(imported.Path)
 			}
 		}

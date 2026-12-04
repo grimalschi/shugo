@@ -32,7 +32,7 @@ The directory is the site project. It defaults to the current directory.
 | `-since last` or `-since moment` | With `update`, call `since()` where supported, using the moment Shugo remembers for each table or the supplied moment in ISO 8601 or seconds of Unix time. By default, each selected table runs `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
 | `-allow-removal` | With `build` or `update`, let `all()` of a table remove more than ten rows and more than half its rows. |
-| `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
+| `-pages text` | With `status`, list page addresses and SPA screen patterns that contain the text. `-pages /` matches all of them. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
 | `-site origin` | Set the [publication origin](#publication-origin) in single-project `serve`, `dev`, or `export`. |
@@ -268,6 +268,25 @@ An error in the project's files or data is given again without a new update unti
 While `shugo dev` runs for the project, `shugo status` asks it instead of updating the site itself. `shugo dev` gives the same answer at `/_shugo/status`, where `?pages=text` stands for `-pages text`. Before it answers, it brings the site up to date with the files and the data as they are at that moment, so a file written just before the request is included even if the watcher has not reported it yet. Sources outside the project folder count too, such as a package linked from elsewhere, which the watcher does not see. A data database put in place of the old one, as when it is restored from a copy, counts as changed data.
 
 After a code change, `shugo dev` evaluates the whole site, and the answer waits for that evaluation: about 15 seconds for 100,000 products. The [Live Reload proposal](../docs/proposals/live-reload.md) computes each page on request. With it, the list of pages would need only compilation and `getStaticPaths`.
+
+#### SPA screens
+
+With `-pages TEXT`, status also lists SPA screens whose route patterns contain `TEXT`, using a case-sensitive match. Run `shugo status -json -pages /` to read all screen patterns and their asset prefixes. The JSON field `spaScreens` is present when screens match and lists them in route order. The development status endpoint uses the same fields.
+
+```json
+{
+  "spaScreens": [
+    {
+      "file": "src/pages/admin.spa/products/[id].svelte",
+      "route": "/admin/products/[id]",
+      "spa": "/admin",
+      "assetsPrefix": "/_assets/spa/admin/"
+    }
+  ]
+}
+```
+
+Use `spa` for the base route and `assetsPrefix` for the [asset URL prefix](spas.md#asset-urls). The screen `route` keeps parameter names as written.
 
 ### Development mode
 

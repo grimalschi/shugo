@@ -2,7 +2,7 @@
 
 Shugo is a framework for static sites with interactive islands. Pages, layouts, and components are Svelte 5 components with a `<script>`, markup, and a `<style>` block. Svelte 5.59.1 compiles and renders them as a dependency of the `shugo` package. Shugo strips hydration markers from the HTML outside islands.
 
-A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the HTML document around the pages once, in `src/document.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
+A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the site's default HTML document in `src/document.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
 
 Use `src/pages/admin.spa/` for a browser-rendered section and `src/pages/login.spa.svelte` for a browser-rendered page. Shugo serves the section's screens from one HTML document. [SPAs](spec/spas.md)
 

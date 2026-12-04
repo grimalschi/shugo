@@ -59,7 +59,11 @@ func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int,
 		}
 		return r.out, nil
 	}
-	shell, err := ShellWithOrigin(site.Shell, origin)
+	shell := site.Shell
+	if spa := site.Routes[route].Spa; spa != nil && spa.Shell != nil {
+		shell = *spa.Shell
+	}
+	shell, err := ShellWithOrigin(shell, origin)
 	if err != nil {
 		return dst, err
 	}

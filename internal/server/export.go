@@ -238,10 +238,11 @@ func copyFiles(folder, prefix string, names []string, last, copied map[string]st
 	}
 	if names != nil {
 		for _, name := range names {
-			if !filepath.IsLocal(name) || name != filepath.Base(name) || name == "." {
+			local, err := filepath.Localize(name)
+			if err != nil || name == "." {
 				return fmt.Errorf("invalid compiled asset name %q", name)
 			}
-			path := filepath.Join(folder, name)
+			path := filepath.Join(folder, local)
 			info, err := os.Stat(path)
 			if err != nil {
 				return err

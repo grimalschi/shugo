@@ -9,7 +9,7 @@ shugo.json       settings (optional)
 package.json     shugo, and the packages the code imports
 tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
-  document.html  the document every page stands in: <html>, <head>, <body>
+  document.html  the default HTML document with <html>, <head>, and <body>
   pages/         pages and layouts; the path of a file is its address;
                  sitemap.xml.ts and the like give files that are not HTML;
                  admin.spa/ is a section that lives in the browser alone
@@ -64,7 +64,7 @@ After validation, `shugo update` calls the tables in `data/` and writes the rows
 
 `shugo serve` keeps nothing of the site in memory: every request reads its page from the store, so a page shows an update as soon as the update ends.
 
-`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, a file such as `/sitemap.xml` under its own name, the document of an SPA for each screen with a fixed path, and copies `public/` and the style sheets. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
+`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, a file such as `/sitemap.xml` under its own name, the document of an SPA for each screen with a fixed path, and copies `public/` and the generated assets. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
 
 ## A page
 
@@ -545,7 +545,7 @@ Here `product` resolves to the product or `undefined` and rejects if the request
 
 Link with ordinary anchors and use `location.assign` for navigation from code. Keep the list's page, search, and filters in the URL. Use `history.replaceState` for live filter input when you want to keep focus.
 
-Put the layouts that should run in the browser inside the SPA folder. A layout above the folder wraps its HTML document during the build. The shop group gives the shop its own layout and styles. [Runnable shop, island, login, and admin](../examples/spa/README.md)
+Put browser layouts inside the SPA folder. By default, the server layouts above the folder wrap the SPA's mount point. Add `document.html` inside the folder to give the SPA its own document. The shop group in the example gives the shop its own layout and styles. [SPA layouts and styles](spas.md#layouts-and-styles) · [Runnable shop, island, login, and admin](../examples/spa/README.md)
 
 ## Coming from Svelte and SvelteKit
 

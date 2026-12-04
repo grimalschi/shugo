@@ -161,6 +161,46 @@ export const getStaticPaths = () => Array.from({ length: 150 }, (_, i) => ({ par
 	}
 }
 
+func TestStatusOfSpaScreens(t *testing.T) {
+	s := newSite(t, `
+-- src/pages/index.svelte --
+<h1>Home</h1>
+-- src/pages/area/portal.spa.svelte --
+<h1>Portal</h1>
+-- src/pages/shop.spa/index.svelte --
+<h1>Shop</h1>
+-- src/pages/shop.spa/items/[id].svelte --
+<h1>Item</h1>
+`)
+	s.store.Close()
+	if told, code := status(t, s.root); code != 0 || told.SpaScreens != nil {
+		t.Fatalf("status without -pages: %d %+v", code, told)
+	}
+
+	told, code := status(t, "-pages", "/", s.root)
+	want := []cli.SpaScreen{
+		{File: "src/pages/area/portal.spa.svelte", Route: "/area/portal", Spa: "/area/portal", AssetsPrefix: "/_assets/spa/area~2fportal/"},
+		{File: "src/pages/shop.spa/index.svelte", Route: "/shop", Spa: "/shop", AssetsPrefix: "/_assets/spa/shop/"},
+		{File: "src/pages/shop.spa/items/[id].svelte", Route: "/shop/items/[id]", Spa: "/shop", AssetsPrefix: "/_assets/spa/shop/"},
+	}
+	if code != 0 || !slices.Equal(told.SpaScreens, want) {
+		t.Fatalf("SPA screens: %d %+v, want %+v", code, told.SpaScreens, want)
+	}
+	pages := []string{
+		"/ src/pages/index.svelte 1 /",
+		"/area/portal src/pages/area/portal.spa.svelte 1 /area/portal",
+		"/shop src/pages/shop.spa 1 /shop",
+	}
+	if got := routesOf(told); !slices.Equal(got, pages) {
+		t.Errorf("pages: %q, want %q", got, pages)
+	}
+
+	told, code = status(t, "-pages", "/shop/items/", s.root)
+	if code != 0 || len(told.Pages) != 0 || !slices.Equal(told.SpaScreens, want[2:]) {
+		t.Errorf("status filtered by screen pattern: %d %+v", code, told)
+	}
+}
+
 // development is `shugo dev` running for a project in the test.
 type development struct {
 	t       *testing.T

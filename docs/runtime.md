@@ -31,7 +31,7 @@ The server reads the page records needed by each request.
 1. Take a connection from the read pool and start a read transaction.
 2. Read the build ID. Parse and cache the site skeleton, including the shell, routes, and island programs, once per build. Data updates use the same skeleton.
 3. Look up the page record and its route number by URL with one key lookup. The HTML is inside the record.
-4. Write the first `src/document.html` fragment, remember the `%shugo.head%` insertion point, and write the next fragment up to `%shugo.body%`. The skeleton already holds the split shell.
+4. Select the default shell or the SPA's own shell from the skeleton. Write its first fragment, remember the `%shugo.head%` insertion point, and write the next fragment up to `%shugo.body%`.
 5. Write the root block's HTML and fill each placeholder as it is encountered. [Record format](storage.md#record)
 6. Resolve a shared block placeholder with one lookup for its record. Reuse the record if the same page shows the block again.
 7. Resolve a snippet placeholder inside a shared block with the blocks supplied by its caller. The reference to the shared block identifies those blocks.
@@ -57,7 +57,7 @@ The read pool has twice as many connections as CPU cores. Each connection has pr
 | URL in `redirects` | 301 |
 | File from `public/` | The file |
 | Address of an SPA, or one below it | Its document, 200 where a screen fits and 404 where none does. A page, a redirect and a file come first. [SPAs](spas.md#requests) |
-| `/_assets/…` | A build asset with a permanent caching policy. The filename changes with the content. |
+| `/_assets/…` | A build asset with `Cache-Control: public, max-age=31536000, immutable`. The filename changes with the content. SPA assets use a [separate prefix per application](../spec/spas.md#asset-urls). |
 | `/_islands/search/<search-id>?…` | JSON from `search(…)` using the published index. The build generates the search ID. |
 | Page with a request-bound search island and search query parameters | 200 with filtered HTML, `X-Robots-Tag: noindex`, and a `rel="canonical"` link to the URL without parameters |
 | Unmatched URL | 404 with `src/pages/404.svelte` if present |
