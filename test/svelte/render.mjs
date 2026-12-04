@@ -3,10 +3,10 @@
 // give for the same component and data. Both compilers read the same
 // .svelte files. Remove Svelte's hydration marks for the static comparison.
 //
-//   cd test/svelte && bun install && bun render.mjs [task…]
+//   bun install && bun test/svelte/render.mjs [task…]   # from the root of the repository
 //
-// Shugo follows one version of Svelte: change it here and in package.json,
-// render, and look at what differs in git.
+// Shugo follows one version of Svelte: change it here and in the package.json
+// of the root, render, and look at what differs in git.
 import { plugin } from "bun";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

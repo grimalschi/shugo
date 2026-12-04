@@ -1,7 +1,6 @@
 package compile
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -154,13 +153,11 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	return out, nil
 }
 
-const noShugo = "__shugo_island_runtime_unavailable_3ef1b7c4__"
-
 func (b *builder) islandOptions() api.BuildOptions {
 	return api.BuildOptions{
 		Bundle: true, Format: api.FormatESModule, Target: api.ESNext, Charset: api.CharsetUTF8,
-		Conditions: conditions,
-		Alias:      map[string]string{"@": b.project.Path(project.Source)}, Define: map[string]string{"Shugo": noShugo},
+		Conditions:    conditions,
+		Alias:         map[string]string{"@": b.project.Path(project.Source)},
 		AbsWorkingDir: b.project.Root, LegalComments: api.LegalCommentsNone, Metafile: true, LogLevel: api.LogLevelSilent,
 		MinifyIdentifiers: true, MinifySyntax: true, MinifyWhitespace: true,
 	}
@@ -173,7 +170,6 @@ func (b *builder) islandOptions() api.BuildOptions {
 // see lazily.
 func (b *builder) sveltePlugin(entries map[string]string, client bool, compiled map[string]bool) api.Plugin {
 	return api.Plugin{Name: "shugo-svelte", Setup: func(build api.PluginBuild) {
-		rejectOldTemplates(build)
 		b.sveltePackage.Runtime(build, client)
 		build.OnResolve(api.OnResolveOptions{Filter: `^shugo-island-`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			return api.OnResolveResult{Path: args.Path, Namespace: "shugo-island"}, nil
@@ -270,19 +266,7 @@ func (b *builder) svelteLoad(path string, client bool) (api.OnLoadResult, error)
 		}
 		warnings = messagesOf(rel, part.code.Warnings, part.types)
 	}
-	if strings.Contains(code, "Shugo") && readsShugo(code) {
-		return api.OnLoadResult{Errors: []api.Message{{Text: "a component inside a Svelte island cannot read Shugo; pass data as a prop",
-			Location: &api.Location{File: rel, Line: 1}}}}, nil
-	}
 	return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(path), Warnings: warnings}, nil
-}
-
-// Check a compiled component's free JavaScript references. A prop or local
-// named Shugo, a property on another object, and strings are ordinary values.
-func readsShugo(code string) bool {
-	parsed := api.Transform(code, api.TransformOptions{Loader: api.LoaderJS, Target: api.ESNext,
-		Define: map[string]string{"Shugo": noShugo}, LogLevel: api.LogLevelSilent})
-	return bytes.Contains(parsed.Code, []byte(noShugo))
 }
 
 type islandMeta struct {
@@ -308,11 +292,6 @@ func (m *islandMeta) inputs(b *builder, compiled map[string]bool) []string {
 func islandMetadata(result api.BuildResult) (*islandMeta, error) {
 	if len(result.Errors) > 0 {
 		return nil, fmt.Errorf("Svelte islands: %s", islandMessages(result.Errors))
-	}
-	for _, file := range result.OutputFiles {
-		if (strings.HasSuffix(file.Path, ".js") || strings.HasSuffix(file.Path, ".mjs")) && bytes.Contains(file.Contents, []byte(noShugo)) {
-			return nil, fmt.Errorf("a module imported inside a Svelte island cannot read Shugo; pass data as a prop")
-		}
 	}
 	var meta islandMeta
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {

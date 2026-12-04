@@ -386,13 +386,6 @@ func TestAdapterMistakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The setting that named the database is called database now.
-	old := newSite(t, "-- shugo.json --\n{ \"data\": \"data/site.db\" }\n-- src/pages/index.svelte --\n<p>hi</p>")
-	old.store.Close()
-	if _, errs, status := shugo(t, "update", old.root); status == 0 || !strings.Contains(errs, `"data" is called "database" now`) {
-		t.Errorf("the old setting: %d %s", status, errs)
-	}
-
 	// Without data/, -since and -table have nothing to choose.
 	plain := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
 	plain.store.Close()

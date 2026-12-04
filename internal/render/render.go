@@ -28,13 +28,6 @@ const (
 	maxOutput = 64 << 20 // bytes of one page
 )
 
-// Page appends a page of a route to dst. A page of templates is HTML: the
-// page in its layouts, inside the shell of the site. A module gives a file
-// of its own type, written as it is.
-func Page(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source) ([]byte, error) {
-	return PageWithIslands(nil, dst, site, route, rec, src, nil, "")
-}
-
 // Island holds the SSR output and inputs for hydrating one component.
 type Island struct {
 	ID      string            `json:"id"`
@@ -45,9 +38,12 @@ type Island struct {
 	Request map[string]string `json:"request,omitempty"` // prop name to data source
 }
 
-// PageWithIslands is Page within a budget, for a request that can change the
-// input of an island: replace gives such an island its markup for the request
-// before it is written. The origin fills URLs that need the publication address.
+// PageWithIslands appends a page of a route to dst. A page of templates is
+// HTML: the page in its layouts, inside the shell of the site. A module gives
+// a file of its own type, written as it is. It stays within the budget, and
+// for a request that can change the input of an island, replace gives such an
+// island its markup for the request before it is written. The origin fills
+// URLs that need the publication address.
 func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error, origin string) ([]byte, error) {
 	if route < 0 || route >= len(site.Routes) {
 		return dst, fmt.Errorf("the page is of route %d, which the site does not have", route)

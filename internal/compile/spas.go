@@ -588,7 +588,6 @@ export default component(%d, ($$renderer) => $$renderer.push(%s));
 // takes in, see lazily.
 func (b *builder) spaPlugin(compiled map[string]bool) api.Plugin {
 	return api.Plugin{Name: "shugo-spa", Setup: func(build api.PluginBuild) {
-		rejectOldTemplates(build)
 		build.OnResolve(api.OnResolveOptions{Filter: `(^|/)\+layout\.svelte$`, Namespace: "file"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			if args.Kind == api.ResolveEntryPoint {
 				return api.OnResolveResult{}, nil

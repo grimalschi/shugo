@@ -28,13 +28,11 @@ func TestSearchModuleFlags(t *testing.T) {
 	}
 }
 
-// search came from shugo:search, and in the experiment with islands from
-// shugo:catalog: both are told to take it from shugo.
-func TestSearchFromOldModules(t *testing.T) {
-	for _, module := range []string{"shugo:search", "shugo:catalog"} {
-		p := templateProject(t, map[string]string{"src/pages/index.svelte": `<script>import { search } from "` + module + `"</script><p>{search("items").total}</p>`})
-		if _, err := Build(p); err == nil || !strings.Contains(err.Error(), `import { search } from "shugo"`) {
-			t.Errorf("%s: %v", module, err)
-		}
+// search comes from shugo: code of the project that imports it from
+// shugo:search, the framework's own module, is told so.
+func TestSearchFromTheFrameworksModule(t *testing.T) {
+	p := templateProject(t, map[string]string{"src/pages/index.svelte": `<script>import { search } from "shugo:search"</script><p>{search("items").total}</p>`})
+	if _, err := Build(p); err == nil || !strings.Contains(err.Error(), `import { search } from "shugo"`) {
+		t.Errorf("shugo:search: %v", err)
 	}
 }
