@@ -39,7 +39,7 @@ type Site struct {
 	// the end of the head, as the link to the style sheet of the pages, and
 	// under "body" at the end of the body.
 	Mounts map[string]string `json:"mounts,omitempty"`
-	// Origin is the address of the site: "https://example.com".
+	// Origin is the legacy base for page.url during evaluation.
 	Origin string `json:"origin,omitempty"`
 	// Redirects sends one path to another.
 	Redirects map[string]string `json:"redirects,omitempty"`
@@ -191,8 +191,9 @@ type Shell struct {
 
 // The places of a shell.
 const (
-	HeadPlace = "%shugo.head%"
-	BodyPlace = "%shugo.body%"
+	HeadPlace   = "%shugo.head%"
+	BodyPlace   = "%shugo.body%"
+	OriginPlace = "%shugo.origin%"
 )
 
 // DefaultShell is the document of a project without src/document.html.

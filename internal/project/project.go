@@ -105,7 +105,7 @@ func PackageOf(path string) (name, folder string) {
 
 // Config is what shugo.json holds. Every field may be left out.
 type Config struct {
-	// Site is the address the site is published at: "https://example.com".
+	// Site is the legacy base for page.url during evaluation.
 	Site string `json:"site"`
 	// Runtime runs the JavaScript of the project: "bun" or "node".
 	Runtime string `json:"runtime"`

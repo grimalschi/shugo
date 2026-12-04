@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/grimalschi/shugo/internal/compile"
+	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
 )
@@ -38,6 +39,7 @@ const listFile = ".shugo-export.json"
 type list struct {
 	Store   string            `json:"store"`
 	Version int64             `json:"version"`
+	Origin  string            `json:"origin,omitempty"`
 	Copied  map[string]string `json:"copied"`
 	Files   []string          `json:"files,omitempty"`
 }
@@ -57,10 +59,10 @@ type list struct {
 // The folder belongs to the export: a file changed there by hand stays so
 // until its page or original changes. Into a folder without a list the
 // export writes every file and removes nothing.
-func Export(pages *Pages, public, assets, dir string) (Exported, error) {
+func Export(pages *Pages, public, assets, dir, origin string) (Exported, error) {
 	var done Exported
 	last, followed := readList(dir)
-	next := list{Copied: map[string]string{}}
+	next := list{Origin: origin, Copied: map[string]string{}}
 	write := func(name string, data []byte) error {
 		target := filepath.Join(dir, filepath.FromSlash(name))
 		if old, err := os.ReadFile(target); err == nil && bytes.Equal(old, data) {
@@ -131,7 +133,7 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 			if path == notFound {
 				in = missing
 			}
-			if body, err = build(body[:0], in, route, data, src); err != nil {
+			if body, err = build(nil, body[:0], in, route, data, src, nil, origin); err != nil {
 				return fmt.Errorf("page %s: %w", path, err)
 			}
 			name := pageFile(site, route, path)
@@ -157,13 +159,17 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 			if !has {
 				kept[missingFile] = struct{}{}
 				done.Files++
-				if err := write(missingFile, missingPage(missing)); err != nil {
+				body, err := missingPage(missing, origin)
+				if err != nil {
+					return err
+				}
+				if err := write(missingFile, body); err != nil {
 					return err
 				}
 			}
 		}
 
-		if last.Store == mark.Store && mark.Origin <= last.Version && last.Version <= mark.Version {
+		if last.Origin == next.Origin && last.Store == mark.Store && mark.Origin <= last.Version && last.Version <= mark.Version {
 			for _, name := range last.Files {
 				files[name] = struct{}{}
 			}
@@ -200,6 +206,9 @@ func Export(pages *Pages, public, assets, dir string) (Exported, error) {
 		}
 		return removeOtherPages(dir, kept, next.Copied, remove)
 	})
+	if errors.Is(err, render.ErrOriginRequired) {
+		return done, fmt.Errorf("%w; set it with shugo export -site", err)
+	}
 	if err != nil {
 		return done, err
 	}
@@ -405,6 +414,10 @@ const openSpa = `<script>(async () => {
 
 // missingPage is the page for what is not there of a site that has none of
 // its own.
-func missingPage(site *skeleton.Site) []byte {
-	return []byte(site.Shell.Before + "<title>404</title>" + site.Mounts["head"] + site.Shell.Middle + "<h1>404</h1>\n<p>Page not found</p>" + site.Shell.After)
+func missingPage(site *skeleton.Site, origin string) ([]byte, error) {
+	shell, err := render.ShellWithOrigin(site.Shell, origin)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(shell.Before + "<title>404</title>" + site.Mounts["head"] + shell.Middle + "<h1>404</h1>\n<p>Page not found</p>" + shell.After), nil
 }

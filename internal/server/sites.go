@@ -27,10 +27,15 @@ type Sites struct {
 	done    chan struct{}
 
 	mu     sync.RWMutex
-	byHost map[string]*hostedProject
+	byHost map[string]hostedSite
 	// Only the configuration watcher changes the projects after startup.
 	projects map[string]*hostedProject
 	retired  sync.WaitGroup
+}
+
+type hostedSite struct {
+	project *hostedProject // nil when the host has no available release
+	origin  string
 }
 
 type hostedProject struct {
@@ -65,17 +70,23 @@ func OpenSites(path string, failed func(error)) (*Sites, error) {
 func (s *Sites) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := hostname(r.Host)
 	s.mu.RLock()
-	project := s.byHost[host]
+	site, configured := s.byHost[host]
+	project := site.project
 	if project != nil {
 		project.requests.Add(1)
 	}
 	s.mu.RUnlock()
-	if project == nil {
+	switch {
+	case !configured:
 		http.NotFound(w, r)
+		return
+	case project == nil:
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "site unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	defer project.requests.Done()
-	project.server.ServeHTTP(w, r)
+	project.server.serveHTTP(w, r, site.origin)
 }
 
 // Close stops watching the configuration and closes the projects once their
@@ -126,6 +137,7 @@ func (s *Sites) watch() {
 type siteBinding struct {
 	folder string
 	host   string
+	origin string
 }
 
 func readSiteConfig(path string) ([]siteBinding, error) {
@@ -136,8 +148,9 @@ func readSiteConfig(path string) ([]siteBinding, error) {
 	defer file.Close()
 	var config struct {
 		Sites []struct {
-			Site   string `json:"site"`
-			Folder string `json:"folder"`
+			Site   string  `json:"site"`
+			Folder string  `json:"folder"`
+			Origin *string `json:"origin"`
 		} `json:"sites"`
 	}
 	decoder := json.NewDecoder(file)
@@ -156,17 +169,18 @@ func readSiteConfig(path string) ([]siteBinding, error) {
 	bindings := make([]siteBinding, 0, len(config.Sites))
 	seen := make(map[string]bool, len(config.Sites))
 	for i, entry := range config.Sites {
-		address, err := url.Parse(entry.Site)
-		if err != nil || address.Scheme != "http" || address.User != nil || address.ForceQuery || address.RawQuery != "" ||
-			strings.Contains(entry.Site, "#") || (address.EscapedPath() != "" && address.EscapedPath() != "/") {
-			return nil, fmt.Errorf("site %d: site must be an http:// address with only a host and optional port, got %q", i+1, entry.Site)
-		}
-		host := hostname(address.Host)
-		if host == "" {
-			return nil, fmt.Errorf("site %d: invalid host in %q", i+1, entry.Site)
+		origin, host, err := parseOrigin(entry.Site)
+		if err != nil || !strings.HasPrefix(origin, "http://") {
+			return nil, fmt.Errorf("site %d: site must be an http:// address with only a host and optional port", i+1)
 		}
 		if seen[host] {
 			return nil, fmt.Errorf("site %d: duplicate host %q", i+1, host)
+		}
+		if entry.Origin != nil {
+			origin, err = ParseOrigin(*entry.Origin)
+			if err != nil {
+				return nil, fmt.Errorf("site %d (%s): %w", i+1, host, err)
+			}
 		}
 		if strings.TrimSpace(entry.Folder) == "" {
 			return nil, fmt.Errorf("site %d (%s): folder is required", i+1, host)
@@ -175,10 +189,28 @@ func readSiteConfig(path string) ([]siteBinding, error) {
 		if !filepath.IsAbs(folder) {
 			folder = filepath.Join(filepath.Dir(path), folder)
 		}
-		bindings = append(bindings, siteBinding{folder: filepath.Clean(folder), host: host})
+		bindings = append(bindings, siteBinding{folder: filepath.Clean(folder), host: host, origin: origin})
 		seen[host] = true
 	}
 	return bindings, nil
+}
+
+// ParseOrigin validates a public HTTP or HTTPS origin and removes a trailing slash.
+func ParseOrigin(raw string) (string, error) {
+	origin, _, err := parseOrigin(raw)
+	return origin, err
+}
+
+func parseOrigin(raw string) (origin, host string, err error) {
+	address, err := url.Parse(raw)
+	if err == nil && (address.Scheme == "http" || address.Scheme == "https") && address.User == nil &&
+		!address.ForceQuery && address.RawQuery == "" && !strings.Contains(raw, "#") &&
+		(address.EscapedPath() == "" || address.EscapedPath() == "/") {
+		if host = hostname(address.Host); host != "" {
+			return address.Scheme + "://" + address.Host, host, nil
+		}
+	}
+	return "", "", errors.New("origin must be an http:// or https:// address with only a host and optional port")
 }
 
 // hostname uses the same host key for configured addresses and requests.
@@ -222,32 +254,50 @@ func hostname(authority string) string {
 	return strings.ToLower(host)
 }
 
-// reload prepares a complete set of projects before publishing new routes.
+// reload applies a valid configuration, keeping the previous release of a host
+// if its replacement cannot be opened.
 func (s *Sites) reload() error {
 	bindings, err := readSiteConfig(s.config)
 	if err != nil {
 		return err
 	}
-	byHost := make(map[string]*hostedProject, len(bindings))
+	type checkedProject struct {
+		project *hostedProject
+		err     error
+	}
+	checked := make(map[string]checkedProject, len(bindings))
+	resolve := func(folder string) (*hostedProject, error) {
+		if result, ok := checked[folder]; ok {
+			return result.project, result.err
+		}
+		project := s.projects[folder]
+		var err error
+		if project == nil {
+			project, err = s.openProject(folder)
+		} else if err = project.server.Pages.Ready(); err != nil {
+			project = nil
+		}
+		checked[folder] = checkedProject{project, err}
+		return project, err
+	}
+
+	byHost := make(map[string]hostedSite, len(bindings))
 	projects := make(map[string]*hostedProject, len(bindings))
-	var opened []*hostedProject
+	var failures []error
 	for _, binding := range bindings {
-		served := projects[binding.folder]
-		if served == nil {
-			served = s.projects[binding.folder]
-		}
-		if served == nil {
-			served, err = s.openProject(binding.folder)
+		project := s.byHost[binding.host].project
+		if project == nil || project.server.Root != binding.folder {
+			candidate, err := resolve(binding.folder)
 			if err != nil {
-				for _, project := range opened {
-					project.close()
-				}
-				return fmt.Errorf("site %s (%s): %w", binding.host, binding.folder, err)
+				failures = append(failures, fmt.Errorf("%s: site %s (%s): %w", s.config, binding.host, binding.folder, err))
+			} else {
+				project = candidate
 			}
-			opened = append(opened, served)
 		}
-		projects[binding.folder] = served
-		byHost[binding.host] = served
+		byHost[binding.host] = hostedSite{project: project, origin: binding.origin}
+		if project != nil {
+			projects[project.server.Root] = project
+		}
 	}
 
 	s.mu.Lock()
@@ -259,6 +309,11 @@ func (s *Sites) reload() error {
 		}
 	}
 	s.projects = projects
+	if s.failed != nil {
+		for _, err := range failures {
+			s.failed(err)
+		}
+	}
 	return nil
 }
 

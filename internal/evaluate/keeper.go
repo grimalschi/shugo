@@ -399,7 +399,7 @@ func (k *keeper) block(data []byte) (record.Block, error) {
 
 // fragment reads HTML with holes as the project's code sends it: texts and
 // holes split by a byte 0, a hole c3, gname, i and an island in JSON, or s
-// and a <style>.
+// and a <style>, or o for the public origin.
 func fragment(data []byte) (record.Fragment, error) {
 	parts := bytes.Split(data, []byte{0})
 	if len(parts)%2 == 0 {
@@ -426,6 +426,10 @@ func fragment(data []byte) (record.Fragment, error) {
 			}
 		case record.Given, record.Island, record.Style:
 			hole.Text = value[1:]
+		case record.Origin:
+			if len(value) != 1 {
+				return f, errDamaged
+			}
 		default:
 			return f, errDamaged
 		}

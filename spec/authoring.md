@@ -33,13 +33,12 @@ Svelte comes with the package shugo, of the one version Shugo is made for, and s
 
 ```json
 {
-  "site": "https://example.com",
   "redirects": { "/old": "/new" },
   "runtime": "bun"
 }
 ```
 
-`site` is where the site is published; `page.url` is built from it (`http://localhost` without it). `runtime` is `bun` or `node`. `database` names the SQLite database the pages read, `"site.db"`, only when another program writes it; with tables in `data/` it is `_build/data.db`: see [Data](#data).
+`runtime` is `bun` or `node`. `database` names the SQLite database the pages read, `"site.db"`, only when another program writes it. With tables in `data/` it is `_build/data.db`. See [Data](#data). Set the [publication origin](#writing-absolute-publication-urls) when serving or exporting. Existing code that reads `page.url` at build time still uses the optional `site` setting, or `http://localhost` by default.
 
 ## Commands
 
@@ -200,20 +199,40 @@ A component is a `.svelte` file. Import it in the script and use it as a tag tha
 What the framework knows is imported from the module `shugo`, in any file: a page, a layout, a component, a module of `src/lib/`.
 
 ```ts
-import { query, paginate, page, search } from "shugo"
+import { query, paginate, origin, page, search } from "shugo"
 ```
 
 | | |
 | --- | --- |
 | `query("table")` | a question to the data database: see [Data](#data) |
 | `paginate(query, { pageSize })` | one page of a long list: see [Pages from data](#pages-from-data) |
+| `origin` | the publication origin, filled in when Shugo serves or exports the site |
 | `page.params` | the parameters of the address of the page: `{ slug: "jug" }` |
-| `page.url` | the address of the page, a `URL` |
+| `page.pathname` | the URL path of the page, such as `/products/jug` |
+| `page.url` | the page's build-time `URL` in static templates and `GET` modules |
 | `page.route.id` | the route: `/products/[slug]` |
 | `page.status` | 200, and 404 on `src/pages/404.svelte` |
 | `search("table", { … })` | a search of a table, for islands: see [Islands](#islands) |
 
 `page` is the `page` of `$app/state` in SvelteKit, with the fields a static page has. Props come from `$props()`. There is no global `Shugo`: writing it is an error that names the import.
+
+### Writing absolute publication URLs
+
+Import `origin` from `shugo` to write canonical links, social metadata, and other absolute URLs on the same site. Shugo supplies its value when it serves or exports the build.
+
+```svelte
+<script>
+  import { origin, page } from "shugo"
+</script>
+
+<svelte:head>
+  <link rel="canonical" href={origin + page.pathname} />
+</svelte:head>
+```
+
+Use `origin` directly in interpolation or concatenate it with a path. Its value during the build is a placeholder, so encode path segments and query parameters separately with `encodeURIComponent` or `URLSearchParams`. For literal HTML in `src/document.html`, write `<meta property="og:image" content="%shugo.origin%/social-card.png">`.
+
+File routes use the same import. See the [sitemap example](#files-that-are-not-html) and how to [set the publication origin](cli.md#publication-origin).
 
 ## Layouts
 
@@ -251,7 +270,7 @@ import { query, paginate, page, search } from "shugo"
   </html>
   ```
 
-  `%shugo.body%` is the page in its layouts, `%shugo.head%` what the templates give in `<svelte:head>` and then the link to the style sheet. Each stands once. The file is plain HTML, copied as it is: no expressions. Without it Shugo uses the one above, without `lang`. `<html>`, `<head>`, `<body>` or `<!doctype>` in a template is an error, and so is a file named `src/app.html`.
+  `%shugo.body%` is the page in its layouts, `%shugo.head%` what the templates give in `<svelte:head>` and then the link to the style sheet. Each stands once. Use `%shugo.origin%` for the publication origin in the document's literal HTML. Without a document, Shugo uses the one above without `lang`. `<html>`, `<head>`, `<body>` or `<!doctype>` in a template is an error, and so is a file named `src/app.html`.
 - A page gives its title and meta tags with `<svelte:head>` at its top level; any component may. They go to `%shugo.head%`, in the order of the document: outer layouts first, the page last. A page has one `<title>`, the last one, so the layout above gives a default and a page replaces it.
 - Pages do not import or call layouts: importing a `+layout.svelte` is an error. Markup that pages share goes into a component.
 - A layout is kept apart from its pages: once for the whole site when it reads nothing of the page, once for every page when it imports `page` from `shugo`, for example to highlight the current menu item. A change of what the layout reads computes the layout and not the pages; a change of a page computes the page and not its layout.
@@ -340,20 +359,20 @@ A module among the pages gives a file whose type stands in its name before `.ts`
 
 ```ts
 // src/pages/sitemap.xml.ts
-import { query, page } from "shugo"
+import { origin, query } from "shugo"
 
 export function GET() {
   const products = query("products").select("slug").order("slug").all()
-  const urls = products.map((p) => `<url><loc>${new URL("/products/" + p.slug, page.url)}</loc></url>`)
+  const urls = products.map((p) => `<url><loc>${origin}/products/${encodeURIComponent(p.slug)}</loc></url>`)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
 }
 ```
 
-- `GET` returns a string, at once: not `async`, not a `Response`. Data comes from `query`, the address from `page`, as in a page; `page.url` is the full address of the file on the site of `shugo.json`.
+- `GET` returns a string synchronously. Read data with `query`. Interpolate `origin` to write absolute site URLs.
 - What `GET` reads is tracked as for a page: the file is computed again when a row it read changes, here when a product is added, removed or gets another slug.
 - A parameter works as in a page: `src/pages/api/[slug].json.ts` with `getStaticPaths` gives `/api/jug.json`; `GET` reads `page.params.slug`.
-- The text reaches the file as it is: no document around it, no layouts, no escaping. Escape what you put into XML yourself.
+- Shugo writes the returned text and fills its authored origin placeholders. Escape any values you interpolate into XML, including query separators such as `&` as `&amp;`.
 - The server answers with the type of the extension, as for `public/`; the export writes the file under its address.
 - A module without a type in its name, `src/pages/data.ts`, is an error. Code for such modules to import goes to `src/lib/` or into a file whose name starts with `_`.
 

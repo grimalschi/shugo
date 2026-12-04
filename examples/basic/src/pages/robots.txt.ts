@@ -1,9 +1,9 @@
-import { page } from "shugo"
+import { origin } from "shugo"
 
 export function GET() {
   return `User-agent: *
 Allow: /
 
-Sitemap: ${new URL("/sitemap.xml", page.url)}
+Sitemap: ${origin}/sitemap.xml
 `
 }

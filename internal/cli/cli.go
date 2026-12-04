@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -73,6 +74,7 @@ The folder is the project; without it, the current one. Options:
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
   -config FILE   with serve: read the sites and their addresses from a JSON file
+  -site ORIGIN   public HTTP or HTTPS origin for single-project serve, dev and export
   -sandbox       with single-project serve: restrict filesystem access with Linux Landlock
   -out FOLDER    where export writes (default _build/dist in the project)
 `
@@ -84,9 +86,9 @@ const Store = store.Filename
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
 	"update": {"json", "check", "runtime", "since", "table", "allow-removal"},
-	"serve":  {"addr", "config", "sandbox"},
-	"export": {"json", "out"},
-	"dev":    {"addr", "runtime"},
+	"serve":  {"addr", "config", "sandbox", "site"},
+	"export": {"json", "out", "site"},
+	"dev":    {"addr", "runtime", "site"},
 	"status": {"json", "pages", "runtime"},
 	"check":  {"runtime"},
 }
@@ -120,6 +122,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.BoolVar(&c.sandbox, "sandbox", false, "")
 	flags.StringVar(&c.config, "config", "", "")
+	flags.StringVar(&c.origin, "site", "", "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
 	pages := flags.String("pages", "", "")
@@ -156,21 +159,35 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	}
 	// An option the command does not use is a mistake, not a wish to ignore.
 	var stray []string
-	var hasConfig bool
+	var hasConfig, hasSite bool
 	flags.Visit(func(f *flag.Flag) {
 		if !slices.Contains(options[arguments[0]], f.Name) {
 			stray = append(stray, "-"+f.Name)
 		}
-		if f.Name == "pages" {
+		switch f.Name {
+		case "pages":
 			c.pages = pages // given, even if empty
-		}
-		if f.Name == "config" {
+		case "config":
 			hasConfig = true
+		case "site":
+			hasSite = true
 		}
 	})
 	if len(stray) > 0 {
 		fmt.Fprintf(stderr, "shugo %s does not take %s\n", arguments[0], strings.Join(stray, ", "))
 		return 2
+	}
+	if hasSite {
+		if hasConfig {
+			fmt.Fprintln(stderr, "shugo serve cannot use -site with -config")
+			return 2
+		}
+		origin, err := server.ParseOrigin(c.origin)
+		if err != nil {
+			fmt.Fprintf(stderr, "shugo %s -site: %s\n", arguments[0], err)
+			return 2
+		}
+		c.origin = origin
 	}
 	open := project.Open
 	if arguments[0] == "serve" {
@@ -212,6 +229,7 @@ type command struct {
 	addr, out      string
 	sandbox        bool
 	config         string
+	origin         string
 	runtime        string
 	// quiet keeps the warnings of an update from being printed: status
 	// tells them in its answer.
@@ -516,6 +534,7 @@ func (c *command) serve() error {
 	if err != nil {
 		return err
 	}
+	s.Origin = c.servedOrigin(listener.Addr())
 	return http.Serve(listener, s)
 }
 
@@ -576,6 +595,18 @@ func (c *command) listen() (net.Listener, error) {
 	return listener, nil
 }
 
+func (c *command) servedOrigin(address net.Addr) string {
+	if c.origin != "" {
+		return c.origin
+	}
+	host, port, _ := net.SplitHostPort(address.String())
+	requested, _, _ := net.SplitHostPort(c.addr)
+	if strings.EqualFold(requested, "localhost") || net.ParseIP(host).IsUnspecified() {
+		host = "localhost"
+	}
+	return (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}).String()
+}
+
 // export writes the site as files.
 func (c *command) export() error {
 	st, err := c.open()
@@ -588,7 +619,7 @@ func (c *command) export() error {
 		out = c.project.Path(project.Output, "dist")
 	}
 	started := time.Now()
-	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Path(project.Output, compile.Assets), out)
+	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Path(project.Output, compile.Assets), out, c.origin)
 	if err != nil {
 		return err
 	}

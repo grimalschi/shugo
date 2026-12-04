@@ -40,7 +40,7 @@ The server reads the page records needed by each request.
 10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link, or for the document of an SPA the markup its route has. [Page head](blocks.md#page-head)
 11. Close the read transaction and return the connection to the pool.
 
-A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. The server sends that text directly.
+A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. The imported `origin` leaves a placeholder in file-route text and static Svelte markup. The renderer fills those and the document's `%shugo.origin%` using the host's configured publication origin. [Publication origin](../spec/cli.md#publication-origin)
 
 The entire response uses one snapshot, even if an update commits while it is being assembled. The next request sees the committed state automatically.
 

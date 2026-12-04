@@ -20,6 +20,8 @@ import (
 // is built anew for every request from what the store has at that moment.
 type Server struct {
 	Pages *Pages
+	// Origin is the public address when serving a single site.
+	Origin string
 	// Root is the folder of the project: its files of the public folder are
 	// published as they are, and those the compiler made, under
 	// compile.AssetsURL.
@@ -55,6 +57,10 @@ const notFound = "/404"
 var buffers = sync.Pool{New: func() any { return new([]byte) }}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.serveHTTP(w, r, s.Origin)
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, origin string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "this site only answers GET and HEAD", http.StatusMethodNotAllowed)
@@ -99,7 +105,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.Search != nil && r.URL.RawQuery != "" {
 		forRequest = func() replaceIsland { return s.forRequest(ctx, r.URL, &filtered) }
 	}
-	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest)
+	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest, origin)
 	if errors.Is(err, errSearchTooLong) {
 		http.Error(w, errSearchTooLong.Error(), http.StatusRequestURITooLong)
 		return
@@ -144,7 +150,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if document == "" {
 		document, status, forRequest = notFound, http.StatusNotFound, nil
 	}
-	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest)
+	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest, origin)
 	if err != nil {
 		s.fail(w, err)
 		return

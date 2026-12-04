@@ -85,11 +85,13 @@ export function paginate<T>(list: Query<T> | T[], options?: { pageSize?: number 
 /**
  * The page being computed, as page of $app/state is in SvelteKit. In an SPA,
  * x.spa/ or x.spa.svelte, it is the screen that is shown, and follows the
- * address; query, paginate and search are not there.
+ * address. query, paginate, search and origin are unavailable there.
  */
 export const page: {
   /** The full address of the page, on the site of shugo.json; in an SPA that of the browser. */
   readonly url: URL;
+  /** The percent-encoded path of the page, without the origin, query or fragment. */
+  readonly pathname: string;
   /** The parameters of the address, as text: { slug: "jug" } for /products/[slug]. */
   readonly params: Record<string, string>;
   /** The route: { id: "/products/[slug]" }. */
@@ -97,6 +99,13 @@ export const page: {
   /** 200, and 404 for the page 404.svelte, or where no screen of an SPA fits. */
   readonly status: number;
 };
+
+/**
+ * The public origin, with scheme and optional port and without a trailing slash.
+ * Interpolate it as is in static markup or a file route's output. Shugo supplies
+ * the actual address when serving or exporting.
+ */
+export const origin: string;
 
 /** The kinds of filters of a search: by the values of a column, by a range of numbers, by yes or no. */
 export type FilterType = "multi" | "range" | "boolean";

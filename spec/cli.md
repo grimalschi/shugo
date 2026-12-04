@@ -35,6 +35,7 @@ The directory is the site project. It defaults to the current directory.
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
+| `-site origin` | Set the [publication origin](#publication-origin) in single-project `serve`, `dev`, or `export`. |
 | `-sandbox` | With single-project `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
 | `-config file` | With `serve`, read the list of built sites to serve from a JSON file. |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
@@ -54,6 +55,17 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 
 `dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) describes computing pages on request and updating open pages in place.
 
+### Publication origin
+
+Set the origin when serving or exporting a build. The same build can supply absolute URLs for several domains. An origin consists of `http://` or `https://`, a hostname, and an optional port.
+
+```sh
+shugo serve -site https://shop.example.com ./shop
+shugo export -site https://shop.example.com ./shop
+```
+
+Single-project `serve` and `dev` use their local HTTP listener address by default. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. Use `-config` with an origin per site for multi-site serving. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
+
 ### Serving multiple sites
 
 ```sh
@@ -63,7 +75,7 @@ shugo serve -config ./serve.json
 ```json
 {
   "sites": [
-    { "folder": "./shop", "site": "http://shop.example.com" },
+    { "folder": "./shop", "site": "http://shop.internal", "origin": "https://shop.example.com" },
     { "folder": "./journal", "site": "http://journal.example.net" }
   ]
 }
@@ -71,9 +83,13 @@ shugo serve -config ./serve.json
 
 Each folder must contain an existing build. Relative folders are resolved from the directory containing the configuration file. Use `-config` in place of the positional project folder. The `-sandbox` option requires single-project serving.
 
-The server uses the hostname in the HTTP `Host` header to choose a site. Each hostname must be unique, and unknown hosts receive `404`. All sites share the listener set by `-addr`. The hostnames must resolve to that listener's machine.
+The server uses the hostname in the HTTP `Host` header to choose a site. Each hostname must be unique, and unknown hosts receive `404`. All sites share the listener set by `-addr`. For direct requests, the hostname resolves to the listener's machine. A reverse proxy can send the configured hostname in `Host`.
+
+Set `origin` to the public address when it differs from the `site` used to route requests. Omit it to use `site` as the publication origin. Two hostnames can use the same build with different origins. Editing only `origin` updates publication URLs while the server runs.
 
 Shugo watches the configuration file and applies a valid replacement in one step. If the file is unavailable or a new configuration is invalid, Shugo logs the error and keeps serving the previous sites. An empty `sites` array removes every site and leaves the listener running.
+
+Shugo opens new releases independently at startup and on configuration changes. If a build cannot be opened, Shugo logs the hostname and folder and continues serving the other sites. The affected host keeps its previous release when one exists. A configured host without an active release returns `503`. To retry after repairing a build, save the configuration file again.
 
 ### Choosing a command
 

@@ -253,6 +253,7 @@ func TestComputeRejects(t *testing.T) {
 		"a block shown nowhere":            frame('R', good+"\x01b\x02orphan\x02\x02"),
 		"a hole of no kind":                frame('R', strings.Replace(withShared, "\x00c1\x00", "\x00x1\x00", 1)),
 		"an empty hole":                    frame('R', strings.Replace(withShared, "\x00c1\x00", "\x00\x00", 1)),
+		"an origin hole with a path":       frame('R', pageRecord("/", "\x00o/item\x00")),
 		"a hole without its text after":    frame('R', strings.Replace(withShared, "\x00c1\x00", "\x00c1", 1)),
 		"a block without its title":        frame('R', strings.Replace(good, "<leaf>\x02\x02", "<leaf>\x02", 1)),
 		"a damaged escape":                 frame('R', strings.Replace(good, "home", "ho\x04Ze", 1)),

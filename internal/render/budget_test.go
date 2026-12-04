@@ -39,7 +39,7 @@ func within(t *testing.T, budget *Budget, src *memory) error {
 		}
 	}
 	start := time.Now()
-	_, err := PageWithIslands(budget, nil, site, 0, shows(false, 1), src, nil)
+	_, err := PageWithIslands(budget, nil, site, 0, shows(false, 1), src, nil, "")
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("it took %v", took)
 	}
@@ -87,7 +87,7 @@ func TestBudgetOfSnippets(t *testing.T) {
 	for i := range many {
 		page.Blocks[0].Snippets = append(page.Blocks[0].Snippets, record.Snippet{Name: fmt.Sprint("s", i)})
 	}
-	if _, err := PageWithIslands(NewBudget(t.Context(), 100_000, 1<<20), nil, site, 0, page, src, nil); !errors.Is(err, ErrTooMuch) {
+	if _, err := PageWithIslands(NewBudget(t.Context(), 100_000, 1<<20), nil, site, 0, page, src, nil, ""); !errors.Is(err, ErrTooMuch) {
 		t.Errorf("a place with many snippets, asked for one that it did not give: %v", err)
 	}
 }
@@ -135,7 +135,7 @@ func TestBudgetOfOrdinaryPages(t *testing.T) {
 			t.Errorf("a record of %d parts: %v", parts, err)
 		}
 	}
-	out, err := PageWithIslands(NewBudget(t.Context(), 100_000, 1<<20), nil, site, 0, list, src, nil)
+	out, err := PageWithIslands(NewBudget(t.Context(), 100_000, 1<<20), nil, site, 0, list, src, nil, "")
 	if err != nil || strings.Count(string(out), "<li>") != 5000 {
 		t.Errorf("a list of 5000 products: %v", err)
 	}

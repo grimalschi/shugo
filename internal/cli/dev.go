@@ -142,6 +142,7 @@ func (c *command) dev() error {
 	if err != nil {
 		return err
 	}
+	site.Origin = c.servedOrigin(listener.Addr())
 	id := rand.Text()
 	if err := c.note(listener.Addr(), id); err != nil {
 		listener.Close()

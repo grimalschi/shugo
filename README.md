@@ -47,7 +47,7 @@ bin/shugo dev examples/basic          # http://localhost:4321
 bin/shugo build examples/basic        # compile and evaluate all pages
 bin/shugo update examples/basic       # reevaluate pages and blocks affected by changes
 bin/shugo serve examples/basic        # serve the site
-bin/shugo export examples/basic       # write files to examples/basic/_build/dist
+bin/shugo export -site https://example.com examples/basic  # write files to examples/basic/_build/dist
 bin/shugo status examples/basic       # report errors and warnings; -pages / lists every page
 ```
 

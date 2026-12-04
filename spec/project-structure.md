@@ -54,7 +54,6 @@ _build/          result of the framework, data.db among it; git is not included
 
 ```json
 {
-  "site": "https://example.com",
   "runtime": "bun",
   "redirects": { "/old": "/new" }
 }
@@ -62,7 +61,7 @@ _build/          result of the framework, data.db among it; git is not included
 
 | Field | What does it mean? |
 | --- | --- |
-| `site` | address at which the site is published; it is built `page.url` |
+| `site` | legacy address used by `page.url` at build time. Use the [publication origin](cli.md#publication-origin) for published URLs. |
 | `database` | the data database read by `query`, when a program other than `shugo update` writes it: `"site.db"`. A project with tables in `data/` needs none: its database is `_build/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |

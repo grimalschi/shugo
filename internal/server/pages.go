@@ -143,12 +143,12 @@ type Page struct {
 
 // Render appends the page at path to dst, as for a request.
 func (p *Pages) Render(dst []byte, path string) (Page, error) {
-	return p.render(context.Background(), dst, path, nil)
+	return p.render(context.Background(), dst, path, nil, "")
 }
 
 // render is Render for a request that ends with ctx, and that may give islands
 // of the page other input: what forRequest makes gives it to them.
-func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest func() replaceIsland) (Page, error) {
+func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest func() replaceIsland, origin string) (Page, error) {
 	var page Page
 	err := p.store.View(func(v *store.View) error {
 		// The store may be read again, and nothing is left then of the time before.
@@ -168,7 +168,7 @@ func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest 
 			replace := forRequest()
 			update = func(island *render.Island) error { return replace(budget, v, site, island) }
 		}
-		body, err := buildWithIslands(budget, dst, site, route, data, &source{budget: budget, view: v}, update)
+		body, err := build(budget, dst, site, route, data, &source{budget: budget, view: v}, update, origin)
 		if err != nil {
 			return fmt.Errorf("page %s: %w", path, err)
 		}
@@ -178,19 +178,13 @@ func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest 
 	return page, err
 }
 
-// build builds a page of a route from its record.
-func build(dst []byte, site *skeleton.Site, route int, data []byte, src *source) ([]byte, error) {
-	return buildWithIslands(nil, dst, site, route, data, src, nil)
-}
-
-// buildWithIslands is build within the budget of a request, which may give
-// islands of the page other input.
-func buildWithIslands(budget *render.Budget, dst []byte, site *skeleton.Site, route int, data []byte, src *source, replace func(*render.Island) error) ([]byte, error) {
+// build builds a page from its record, within the budget of a request if any.
+func build(budget *render.Budget, dst []byte, site *skeleton.Site, route int, data []byte, src *source, replace func(*render.Island) error, origin string) ([]byte, error) {
 	rec, err := decode(budget, data)
 	if err != nil {
 		return dst, err
 	}
-	return render.PageWithIslands(budget, dst, site, route, rec, src, replace)
+	return render.PageWithIslands(budget, dst, site, route, rec, src, replace, origin)
 }
 
 // decode reads a record. Its parts count as steps before there is room made

@@ -297,8 +297,9 @@ type sources struct {
 // manager in every project; 6 bundles the packages of npm with the code; 7
 // takes Svelte from its package, which the package shugo depends on; 8 reads
 // the document from src/document.html; 9 has SPAs, and takes into the code
-// of the pages what they show alone.
-const sourcesRevision = 9
+// of the pages what they show alone; 15 lets projects use the publication
+// origin in their output.
+const sourcesRevision = 15
 
 // packageFiles tell which packages of npm the project has. The packages
 // that the code of the site imports are bundled with it, and their files
@@ -1178,7 +1179,7 @@ const shugoModule = "shugo:module"
 
 // shugoExports is the module shugo: what the code of a project imports. Its
 // types are npm/shugo/index.d.ts, which the package shugo gives a project.
-const shugoExports = "export { query, paginate, page } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
+const shugoExports = "export { query, paginate, page, origin } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
 
 // svelteServer is svelte/internal/server as the code Svelte compiled takes it.
 const svelteServer = "shugo:svelte-server"
