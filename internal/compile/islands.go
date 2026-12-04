@@ -99,7 +99,7 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	options := b.islandOptions()
 	options.EntryPointsAdvanced = browserEntries
 	options.Platform = api.PlatformBrowser
-	options.Outdir = b.project.Path(project.Output, Assets)
+	options.Outdir = b.project.Out(Assets)
 	options.EntryNames = "[name]-[hash]"
 	options.ChunkNames = "island-shared-[hash]"
 	options.AssetNames = "island-file-[name]-[hash]"
@@ -132,7 +132,7 @@ func (b *builder) buildIslands() (*islandOutput, error) {
 	options = b.islandOptions()
 	options.EntryPoints = []string{serverEntry}
 	options.Platform = api.PlatformNode
-	options.Outfile = b.project.Path(project.Output, "island-eval.mjs")
+	options.Outfile = b.project.Out("island-eval.mjs")
 	serverCompiled := map[string]bool{} // see lazily
 	options.Plugins = []api.Plugin{b.sveltePlugin(serverSources, false, serverCompiled)}
 	server := lazily(options, serverCompiled)

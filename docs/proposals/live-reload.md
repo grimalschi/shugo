@@ -25,6 +25,7 @@ The model in one sentence: development mode keeps its work warm and redoes only 
 | [HMR for SPAs](#hmr-for-islands-and-spas) | in the proposal since November 26, 2026; passed in the prototype; the design waits for approval |
 | [HMR inside islands](#hmr-inside-islands) | decided on November 26, 2026, with two measures against bugs of Svelte 5.59.1; passed in the prototype; Shugo's fix of Svelte is to be removed sooner or later |
 | [Mistakes over the page](#mistakes-over-the-page) | waits for a decision |
+| A site of its own in `_dev/`, with its own data | decided and done on December 4, 2026: [decision 64](../../spec/decisions.md#64-development-mode-keeps-a-site-of-its-own) |
 
 ## Decisions
 
@@ -38,12 +39,13 @@ The model in one sentence: development mode keeps its work warm and redoes only 
   *Found the same day by the prototype: Svelte 5.59.1 has two bugs of HMR in hydrated components, and islands are hydrated. With two measures of development mode, HMR works inside islands as it does in SPAs; without them an island is created anew, by the rule above.*
 - **November 26, 2026.** HMR inside islands, with both measures: in development mode the server's code of islands is compiled with `hmr` too, and the runtime of Svelte that development mode serves has Shugo's fix of `dev/hmr.js`. Where they cannot work, an island is created anew, by the island rule. The author of the project accepted it the same day. [HMR inside islands](#hmr-inside-islands)
 - **November 26, 2026.** Shugo's fix of Svelte for HMR inside islands is temporary: it has to be removed sooner or later. The words of the author of the project. How: [The fix of Svelte is temporary](#the-fix-of-svelte-is-temporary).
+- **December 4, 2026.** Development mode keeps a site of its own in `_dev/`, with its own copy of the data, and never writes to `_build/`: code compiled for development, with HMR, and a store holding only the pages that were opened stay out of the site that is deployed. It takes the data when it starts, a copy of `_build/data.db` where the code of a table is the same, again for a table whose code changes, and otherwise when `shugo update -dev` asks it to: when to ask is the host's to decide. Done the same day: [Data of development mode](../../spec/cli.md#data-of-development-mode), [decision 64](../../spec/decisions.md#64-development-mode-keeps-a-site-of-its-own).
 
 ## Like now
 
 `shugo dev` watches project files and serves the site as it changes.
 
-1. It watches every file of the project but `_build/`, `node_modules/`, and hidden ones. After a change it waits 80 ms, since editors write a file in several steps.
+1. It watches every file of the project but `_build/`, `_dev/`, `node_modules/`, and hidden ones. After a change it waits 80 ms, since editors write a file in several steps.
 2. A change of the code compiles the whole project and computes every page. A change of the data computes what read the changed rows. A change of other files, such as those of `public/`, computes nothing.
 3. Every page gets a short script after `%shugo.body%`. It listens on `/_shugo/live` with `EventSource` and calls `location.reload()` at the server's word.
 4. After every successful update, every open page reloads.
@@ -246,7 +248,6 @@ Found on the way:
 
 ## Open questions
 
-- The store of development mode: a file of its own or `_build/store.db`. A file of its own does not mix with the build that is deployed, but `shugo serve` after `shugo dev` then finds an empty store.
 - A mistake: over the last good page, or a page of its own in its place.
 - The wait after a save, 80 ms now: how short editors allow it to be.
 - `shugo status` in development mode, with pages on request: whether its errors are those of compilation, of the lists of pages, and of the pages computed so far, or whether it computes every page for them, as it does now.

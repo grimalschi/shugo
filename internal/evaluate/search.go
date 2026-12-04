@@ -49,7 +49,7 @@ func prepareSearch(p *project.Project, u *store.Update, source *data.DB, changed
 		return nil, err
 	}
 	s := &searchPreparation{
-		dir: p.Path(project.Output), path: p.Data(), source: source, previous: ids,
+		dir: p.Out(), path: p.Data(), source: source, previous: ids,
 		indices: map[string]*searchSnapshot{}, bindings: map[string]searchValue{},
 	}
 	if whole {

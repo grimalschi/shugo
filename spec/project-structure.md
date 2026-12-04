@@ -38,6 +38,7 @@ data/            tables synced by shugo build and shugo update
   cms.ts         code the tables share, and the files they read: anything not *.table.ts
 public/          files that are given as is: /robots.txt, /img/logo.svg
 _build/          result of the framework, data.db among it; git is not included
+_dev/            the site of development mode, with its own data.db; git is not included
 ```
 
 - Only the `src/pages/` folder is required. Without `src/document.html`, the document of the framework is taken.
@@ -63,7 +64,7 @@ _build/          result of the framework, data.db among it; git is not included
 | Field | What does it mean? |
 | --- | --- |
 | `site` | address at which the site is published; it is built `page.url` |
-| `database` | the data database read by `query`, for example `"site.db"` when another program writes it. A project with tables in `data/` uses `_build/data.db` by default. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
+| `database` | the data database read by `query`, for example `"site.db"` when another program writes it. A project with tables in `data/` uses `_build/data.db` by default, and development mode keeps a copy in `_dev/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |
 
@@ -77,7 +78,6 @@ All fields are optional. Unknown field is an error.
 | `site.json` | project framework: files, routes, the screens of SPAs, the document of the pages, link to island styles and programs |
 | `sources.json` | hashes of the build inputs, including `src/document.html`, and the skeleton format, Svelte version, and compiler revision. `shugo update` uses it to detect when a build is required |
 | `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
-| `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
 | `assets/` | collected styles, and the browser modules of islands and SPAs; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
@@ -87,6 +87,15 @@ All fields are optional. Unknown field is an error.
 | `dist/` | site in files after `shugo export` |
 
 Packages imported by page code are bundled into `eval.mjs`. Each bundled package file is a build input with a recorded hash. `package.json` and package manager lock files are also build inputs. They let Shugo detect changes in packages used outside the bundle, such as Tailwind. If these inputs change, `shugo update` reports that the project needs a build. The server part of Svelte comes from the `svelte` package that `shugo` depends on.
+
+### `_dev`
+
+What `shugo dev` and `shugo status` write: a site of development mode, beside the one in `_build/`, which they never touch. The files are those of `_build/`, without `dist/` and `update.lock`, and one more. Development mode compiles there itself whenever the sources change, so a build is never required for it.
+
+| File | What is it |
+| --- | --- |
+| `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` and `shugo update -dev` |
+| `data.db` | the copy of the data of `data/` that development mode takes for itself: see [Data of development mode](cli.md#data-of-development-mode) |
 
 ### Switching from `.shugo`
 

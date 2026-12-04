@@ -22,13 +22,16 @@ import (
 	"github.com/grimalschi/shugo/internal/server"
 )
 
-// dev brings the site up to date, shows it, and brings it up to date again
-// whenever a file of the project changes. A change of the project compiles
-// it again and computes every page. A change
-// of the data computes only what read the rows that changed. Pages open in
-// a browser reload themselves. At statusPath it answers how the site
-// stands, as `shugo status` tells it, once the site is up to date with the
-// files and the data as they are when asked.
+// dev keeps a site of its own in project.Dev, shows it, and brings it up to
+// date whenever a file of the project changes. A change of the project
+// compiles it again and computes every page. A change of the data computes
+// only what read the rows that changed. Pages open in a browser reload
+// themselves. The data of the tables of data/ is a copy of its own: taken
+// when development mode starts, again for a table whose code changes, and
+// otherwise when it is asked to at updatePath. At statusPath it answers how
+// the site stands, as `shugo status` tells it, once the site is up to date
+// with the files and the data as they are when asked. The site that is
+// built, in project.Output, it leaves as it is.
 func (c *command) dev() error {
 	st, err := c.open()
 	if err != nil {
@@ -79,9 +82,10 @@ func (c *command) dev() error {
 	if err := watch(watcher, c.project.Root); err != nil {
 		return err
 	}
-	// The data database of a project with tables lies in _build/, which is
-	// not watched: its folder is, for an update made by another command.
-	if path := c.project.Data(); path != "" && ignored(filepath.Dir(path)) {
+	// A database that another program writes is watched, also when it lies
+	// in a folder that is not. The copy of the data of data/ changes only
+	// when development mode takes the data itself.
+	if path := c.project.Data(); path != "" && c.project.Config.Database != "" && ignored(filepath.Dir(path)) {
 		watcher.Add(filepath.Dir(path))
 	}
 	// The updates run apart from the watcher, which meanwhile notes the
@@ -159,6 +163,10 @@ func (c *command) dev() error {
 			s.serveStatus(w, r, id)
 			return
 		}
+		if r.URL.Path == updatePath {
+			s.serveUpdate(w, r, id)
+			return
+		}
 		site.ServeHTTP(w, r)
 	})}
 	go func() {
@@ -170,6 +178,8 @@ func (c *command) dev() error {
 
 	first := make(chan struct{})
 	go func() {
+		// Development mode starts with data of its own: see takeData.
+		s.takeData()
 		s.update()
 		close(first)
 	}()
@@ -248,6 +258,7 @@ func watch(watcher *fsnotify.Watcher, root string) error {
 // framework writes itself, installed packages and hidden files.
 func ignored(path string) bool {
 	name := filepath.Base(path)
-	return name == project.Output || name == "node_modules" || strings.HasPrefix(name, ".") ||
-		strings.Contains(filepath.ToSlash(path), "/"+project.Output+"/")
+	slashed := filepath.ToSlash(path)
+	return name == project.Output || name == project.Dev || name == "node_modules" || strings.HasPrefix(name, ".") ||
+		strings.Contains(slashed, "/"+project.Output+"/") || strings.Contains(slashed, "/"+project.Dev+"/")
 }

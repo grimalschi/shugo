@@ -50,7 +50,7 @@ var bundleFrame = regexp.MustCompile(regexp.QuoteMeta(compile.Bundle) + `:(\d+):
 // through. The stack names lines of the bundle; the source map of the bundle
 // says which file every one of them was made from.
 func (e *ScriptError) locate(p *project.Project) {
-	data, err := os.ReadFile(p.Path(project.Output, compile.Bundle+".map"))
+	data, err := os.ReadFile(p.Out(compile.Bundle + ".map"))
 	if err != nil {
 		return
 	}
@@ -71,7 +71,7 @@ func (e *ScriptError) locate(p *project.Project) {
 		if unescaped, err := url.PathUnescape(source); err == nil {
 			source = unescaped
 		}
-		file, err := filepath.Rel(p.Root, filepath.Join(p.Path(project.Output), filepath.FromSlash(source)))
+		file, err := filepath.Rel(p.Root, filepath.Join(p.Out(), filepath.FromSlash(source)))
 		if err != nil || strings.HasPrefix(file, "..") {
 			continue
 		}
@@ -80,19 +80,23 @@ func (e *ScriptError) locate(p *project.Project) {
 			e.Frames = append(e.Frames, frame)
 		}
 	}
-	e.explain()
+	e.explain(p)
 }
 
 // explain adds to the message what the author of the site can do, where
 // Shugo knows: a package bundled with the code of the site looked for a file
-// next to its own code, and the bundle is in _build/, where that file is
-// not.
-func (e *ScriptError) explain() {
+// next to its own code, and the bundle is in the folder Shugo writes into,
+// where that file is not.
+func (e *ScriptError) explain(p *project.Project) {
 	if len(e.Frames) == 0 || !strings.Contains(e.Message, "ENOENT") || strings.Contains(e.Message, readsOwnFiles) {
 		return
 	}
 	if name, _ := project.PackageOf(e.Frames[0].File); name != "" {
-		e.Message += fmt.Sprintf(": the package %s %s, and its code is bundled with the code of the site into %s/%s, where that file is not: take a package that does not read its own files", name, readsOwnFiles, project.Output, compile.Bundle)
+		bundle, err := filepath.Rel(p.Root, p.Out(compile.Bundle))
+		if err != nil {
+			bundle = compile.Bundle
+		}
+		e.Message += fmt.Sprintf(": the package %s %s, and its code is bundled with the code of the site into %s, where that file is not: take a package that does not read its own files", name, readsOwnFiles, filepath.ToSlash(bundle))
 	}
 }
 
