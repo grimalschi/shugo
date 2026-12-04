@@ -6,21 +6,23 @@
 - A project source change reevaluates the site. True Live Reload is a separate [proposal](../docs/proposals/live-reload.md), as decided on November 21, 2026.
 - CLI messages and the specification use English so agents and readers can search for the same terms. This was decided on November 21, 2026.
 - The proposed `shugo init` command creates a sample project with `tsconfig.json`, editor types, and an authoring guide. It has been planned since November 21, 2026.
-- In a project with a folder `data/` beside `src/`, `shugo update` first fills the data database, `_build/data.db`, from its files, a file for every table. It calls `all()` of every table by default; `-since last` or `-since` with a moment calls `since()` where a table has it, and `-table` chooses tables. `shugo build`, `shugo dev` and `shugo status` do not touch the sources. When to update is decided outside Shugo, which has no timers or schedules. Decided on November 23, 2026, in place of a separate `shugo sync` command, and done the same day. See [Data from sources](data-loading.md#data-from-sources-data).
+- In a project with a folder `data/` beside `src/`, `shugo update` first fills the data database, `_build/data.db`, from its files, a file for every table. It calls `all()` of every table by default; `-since last` or `-since` with a moment calls `since()` where a table has it, and `-table` chooses tables. `shugo build`, `shugo dev` and `shugo status` do not touch the sources. When to update is decided outside Shugo, which has no timers or schedules. Decided on November 23, 2026, in place of a separate `shugo sync` command, and done the same day. Since December 4, 2026, development mode takes a copy of the data of its own: see the decision below. See [Data from sources](data-loading.md#data-from-sources-data).
 - The `shugo check` command checks types and component props. The November 22 decision used bundled tooling. The November 23 decision made `svelte-check` and TypeScript dependencies of the `shugo` npm package.
 - The November 22 distribution plan covered GitHub releases, npm packages with platform binaries, and Homebrew. The November 23 decision standardized on an npm project dependency that ships with the module types. The packages are built locally. See [the Shugo npm package](#the-shugo-npm-package).
 - One command, `shugo status`, tells editors, coding agents, and people how the site stands: what stops it and what is worth knowing. Flags add more to the same answer, starting with the list of pages. `shugo dev` gives the same answer at `/_shugo/status`. This was decided on November 23, 2026, so that an editor's page menu and error banner do not depend on the internals of a framework. See [Status](#status) and [decision 61](decisions.md#61-shugo-status-how-made).
+- Development mode keeps a site of its own in `_dev/`, with its own copy of the data of `data/`, and never touches `_build/`. It takes the data when it starts, again for a table whose code changes, and otherwise when `shugo update -dev` asks it to. When and how often to ask is decided outside Shugo. `shugo status` belongs to development mode. Decided on December 4, 2026, and done the same day. See [Data of development mode](#data-of-development-mode) and [decision 64](decisions.md#64-development-mode-keeps-a-site-of-its-own).
 
 ## Implemented, pending approval
 
 ```text
 shugo build  [directory]    compile and evaluate all pages
 shugo update [directory]    sync the tables of data/, then reevaluate content affected by data or project changes
+shugo update -dev [dir]     have the running dev take the data again into its own site
 shugo serve  [directory]    serve pages on request
 shugo serve  -config FILE   serve multiple built sites over HTTP
 shugo export [directory]    write site files, keeping later exports incremental
-shugo dev    [directory]    update, serve, and rebuild when files change
-shugo status [directory]    update, then report errors and warnings; list pages on request
+shugo dev    [directory]    keep a site of its own in _dev/, serve it, and rebuild when files change
+shugo status [directory]    update the site of dev, then report errors and warnings; list pages on request
 ```
 
 The directory is the site project. It defaults to the current directory.
@@ -32,6 +34,7 @@ The directory is the site project. It defaults to the current directory.
 | `-since last` or `-since moment` | With `update`, call `since()` of the tables of `data/` that have it, from the moment Shugo remembers for each table or from the given moment, in ISO 8601 or seconds of Unix time. Without it, every table gives `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
 | `-allow-removal` | With `update`, let `all()` of a table remove more than half of its rows. |
+| `-dev` | With `update`, have the `shugo dev` that runs for the project take the data again into its own site, and compute what it reaches there. `_build/` stays as it is. See [Data of development mode](#data-of-development-mode). |
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
@@ -49,10 +52,10 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 | `update` | Yes | On project source changes | Affected pages and blocks | Store records | No |
 | `serve` | No | No | No | Pages from the store | The site list when started with `-config` |
 | `export` | No | No | No | Files | No |
-| `dev` | No | On project source changes | Affected pages and blocks | Pages from the store | Yes, with browser reload |
-| `status` | No | On project source changes | Affected pages and blocks | The status | No; while `dev` runs, `dev` answers |
+| `dev` | When it starts, for a table whose code changes, and when `update -dev` asks | On project source changes | Affected pages and blocks | Pages from its own store in `_dev/` | Yes, with browser reload |
+| `status` | When `_dev/` has no data yet | On project source changes | Affected pages and blocks | The status of the site in `_dev/` | No; while `dev` runs, `dev` answers |
 
-`dev` combines `update` and `serve` with file watching. It runs an update after a change and asks open browser tabs to reload. The [Live Reload proposal](../docs/proposals/live-reload.md) describes computing pages on request and updating open pages in place.
+`dev` combines `update` and `serve` with file watching, in a folder of its own, `_dev/`. It runs an update after a change and asks open browser tabs to reload. `build`, `update`, `serve` and `export` work in `_build/`, and `dev` and `status` never write there. The [Live Reload proposal](../docs/proposals/live-reload.md) describes computing pages on request and updating open pages in place.
 
 ### Serving multiple sites
 
@@ -81,7 +84,8 @@ Shugo watches the configuration file and applies a valid replacement in one step
 - When project sources change, `shugo update` recompiles and reevaluates the site. The build records hashes of the input files and the Svelte version to identify stale output.
 - `shugo build` reevaluates the entire site from the database as it is, without calling `data/`. Use it when pages depend on data outside the project database, or when the sources are out of reach.
 - `shugo serve` sees each completed update on the next request.
-- Run `shugo status` to learn whether the site is up to date and what stops it. Editors and agents read it with `-json`.
+- Run `shugo status` to learn whether the site of development mode is up to date and what stops it. Editors and agents read it with `-json`.
+- Run `shugo update -dev` to have a running `shugo dev` take the data again. `shugo update` without it touches only `_build/`.
 
 ### Reports
 
@@ -164,7 +168,7 @@ Node reports the precise location. Bun sometimes reports a neighboring line beca
 
 ### Status
 
-`shugo status` brings the site up to date as `shugo update` does. Then it reports what stops the site and what is worth knowing, each at its place in a file. It exits with status 1 when there are errors.
+`shugo status` brings the site of development mode, in `_dev/`, up to date as `shugo update` does. Then it reports what stops the site and what is worth knowing, each at its place in a file. It exits with status 1 when there are errors.
 
 ```text
 $ shugo status
@@ -234,15 +238,40 @@ The answer describes the files and the data as they are when the status is reque
 
 An error in the project's files or data is given again without a new update until a file or the data changes. Any other failure, such as a JavaScript runtime that ended or a store that another command holds, is retried at the next request.
 
-While `shugo dev` runs for the project, `shugo status` asks it instead of updating the site itself. `shugo dev` gives the same answer at `/_shugo/status`, where `?pages=text` stands for `-pages text`. Before it answers, it brings the site up to date with the files and the data as they are at that moment, so a file written just before the request is included even if the watcher has not reported it yet. Sources outside the project folder count too, such as a package linked from elsewhere, which the watcher does not see. A data database put in place of the old one, as when it is restored from a copy, counts as changed data.
+`shugo status` tells how the site of development mode stands, the one in `_dev/`. While `shugo dev` runs for the project, `shugo status` asks it instead of updating the site itself. Without it, the command keeps that site itself, and takes its data as development mode does when it starts if `_dev/` has none yet. `shugo dev` gives the same answer at `/_shugo/status`, where `?pages=text` stands for `-pages text`. Before it answers, it brings the site up to date with the files and the data as they are at that moment, so a file written just before the request is included even if the watcher has not reported it yet. Sources outside the project folder count too, such as a package linked from elsewhere, which the watcher does not see. A data database put in place of the old one, as when it is restored from a copy, counts as changed data.
 
 After a code change, `shugo dev` evaluates the whole site, and the answer waits for that evaluation: about 15 seconds for 100,000 products. The [Live Reload proposal](../docs/proposals/live-reload.md) computes each page on request. With it, the list of pages would need only compilation and `getStaticPaths`.
 
 ### Development mode
 
-`shugo dev` watches the project except for `_build`, `node_modules`, and hidden files. It applies the same rules as `shugo update`. Source changes recompile and reevaluate the site. Database changes reevaluate the readers of changed rows. Other file changes reload open pages without reevaluation. See the [Live Reload proposal](../docs/proposals/live-reload.md) for potential improvements.
+`shugo dev` keeps a site of its own in `_dev/`: the compiled project, the store, the search indices, and its own copy of the data of `data/`. It watches the project except for `_build`, `_dev`, `node_modules`, and hidden files. It applies the same rules as `shugo update`. Source changes recompile and reevaluate the site. Database changes reevaluate the readers of changed rows. Other file changes reload open pages without reevaluation. See the [Live Reload proposal](../docs/proposals/live-reload.md) for potential improvements.
 
-`shugo dev` answers at `/_shugo/status` with the [status](#status) of the site. While it runs, it keeps its address and the project folder in `_build/dev.json` for `shugo status`, and it removes the file when it stops. It listens from the start, but every request waits until the first update ends, so a page never comes from the state the store held before. On an interrupt or `SIGTERM`, it stops without waiting for an update in progress.
+`shugo dev` never writes to `_build/`, so the site that is built and deployed is never left with a half-made state of development, and `shugo update` can run beside it. `shugo serve` and `shugo export` show the site of `_build/`, not the one of development mode.
+
+`shugo dev` answers at `/_shugo/status` with the [status](#status) of the site. While it runs, it keeps its address and the project folder in `_dev/dev.json` for `shugo status` and `shugo update -dev`, and it removes the file when it stops. It listens from the start, but every request waits until the first update ends, so a page never comes from the state the store held before. On an interrupt or `SIGTERM`, it stops without waiting for an update in progress.
+
+### Data of development mode
+
+The tables of `data/` give development mode its own copy of the data, `_dev/data.db`. Development mode takes it itself only at these moments:
+
+- **When it starts.** A table whose code is the code that gave the rows of `_build/data.db` comes from a copy of that database. Every other table gives `all()`. A project that was never built or published has no `_build/data.db`, so every table gives `all()`, and `_build/` is not made. If a source does not answer while there is no data yet, the pages that read its table fail until the data is taken, and the status tells why.
+- **When the code of a table changes.** An edit of `data/` is an edit of code: development mode calls `all()` of every table whose bundled code is not the code that gave its rows, and drops the tables whose files are gone. It does so before it answers the next status as well.
+
+Everything else comes when development mode is asked to take the data again. Shugo has no timers: whoever runs development mode decides when and how often to ask, every few seconds, once a minute, after a write, or on a schedule.
+
+```sh
+shugo update -dev                    # every table gives all()
+shugo update -dev -since last        # tables with since() give their changes
+shugo update -dev -table products    # one table
+```
+
+`shugo update -dev` finds the `shugo dev` that runs for the project by `_dev/dev.json`, asks it, and waits for the answer. Without a running `shugo dev`, it is an error, and nothing is taken. The same is `POST /_shugo/update` at the address of `shugo dev`, with `?since=`, `?table=` and `?allow-removal` for the options. Both answer with the report of `shugo update`, with `sync` for what the tables gave, as `-json` prints it, and with `errors`, as the status gives them, when something stopped the update. The HTTP answer has the status 500 then, and 400 for a `since` it cannot read. When the tables gave nothing new, the answer has no report, and the command says that development mode had nothing to compute.
+
+Requests that come while the data is being taken do not pile up: those that ask for the same while a taking waits to begin share it. Each answer holds data taken after its request. While the tables give their rows, development mode answers pages and the status as its site stands: a slow source holds up only those who asked for the data.
+
+A source that does not answer leaves the data as it was: the site of development mode shows what was taken before, and the status tells the error until the data is taken again. A project whose database another program writes, named by `database` in `shugo.json`, has nothing to take: development mode reads that database and watches it.
+
+A host that shows development mode to the outside, such as Creai's preview gateway, keeps `/_shugo/update` closed to visitors, as it keeps `/_shugo/status`.
 
 ### The Shugo npm package
 

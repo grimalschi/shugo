@@ -24,6 +24,9 @@ type Server struct {
 	// published as they are, and those the compiler made, under
 	// compile.AssetsURL.
 	Root string
+	// Space is the folder of the project the site was built into:
+	// project.Output unless it is development mode's.
+	Space string
 	// Live, when set, tells open pages to reload after every update.
 	Live *Live
 	// Search answers the searches of the site from their published indices.
@@ -65,7 +68,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(address, compile.AssetsURL):
 		// The name of such a file changes with its content.
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		if !s.file(w, r, path.Join(project.Output, compile.Assets), strings.TrimPrefix(address, compile.AssetsURL)) {
+		space := s.Space
+		if space == "" {
+			space = project.Output
+		}
+		if !s.file(w, r, path.Join(space, compile.Assets), strings.TrimPrefix(address, compile.AssetsURL)) {
 			w.Header().Del("Cache-Control")
 			http.NotFound(w, r)
 		}

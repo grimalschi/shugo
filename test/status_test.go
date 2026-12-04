@@ -183,7 +183,7 @@ func startDev(t *testing.T, root string) *development {
 	}
 	go func() { d.done <- cli.Run(ctx, arguments, &d.stdout, &d.stderr) }()
 	t.Cleanup(func() { d.end() })
-	note := filepath.Join(root, project.Output, "dev.json")
+	note := filepath.Join(root, project.Dev, "dev.json")
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
 		if written, err := os.ReadFile(note); err == nil {
 			var told struct{ Address string }
@@ -318,14 +318,14 @@ func TestStatusFromDevelopmentMode(t *testing.T) {
 	other := newSite(t, "-- src/pages/index.svelte --\n<p>broken</div>")
 	other.store.Close()
 	var note map[string]string
-	if err := json.Unmarshal([]byte(s.read("_build/dev.json")), &note); err != nil || note["root"] == "" {
+	if err := json.Unmarshal([]byte(s.read("_dev/dev.json")), &note); err != nil || note["root"] == "" {
 		t.Fatalf("the note: %v %v", note, err)
 	}
 	copied, _ := json.Marshal(note)
 	note["root"], note["id"] = other.root, "another"
 	elsewhere, _ := json.Marshal(note)
 	for _, written := range [][]byte{copied, elsewhere} {
-		other.write("-- _build/dev.json --\n" + string(written))
+		other.write("-- _dev/dev.json --\n" + string(written))
 		told, code := status(t, other.root)
 		if code != 1 || len(told.Errors) != 1 || told.Errors[0].File != "src/pages/index.svelte" {
 			t.Errorf("status with the note %s: %d %+v", written, code, told)
@@ -335,7 +335,7 @@ func TestStatusFromDevelopmentMode(t *testing.T) {
 	if code := d.end(); code != 0 {
 		t.Errorf("dev ended with %d:\n%s", code, &d.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(s.root, "_build", "dev.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(s.root, "_dev", "dev.json")); !os.IsNotExist(err) {
 		t.Errorf("the note is left: %v", err)
 	}
 	if !strings.Contains(d.stderr.String(), "attempted to close an element that was not open") {

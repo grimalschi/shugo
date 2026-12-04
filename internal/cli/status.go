@@ -22,7 +22,6 @@ import (
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/data"
 	"github.com/grimalschi/shugo/internal/evaluate"
-	"github.com/grimalschi/shugo/internal/project"
 	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
 )
@@ -100,9 +99,11 @@ type devNote struct {
 	Root    string `json:"root"`
 }
 
-// status brings the site up to date and tells how it stands. While
-// development mode runs for the project, it is development mode that
-// answers: the site has one keeper at a time.
+// status brings the site of development mode up to date and tells how it
+// stands. While development mode runs for the project, it is development
+// mode that answers: the site has one keeper at a time. Without it, status
+// keeps that site itself, in the same folder, and the site that is built
+// stays as it is.
 func (c *command) status() error {
 	status, asked := c.ask()
 	if !asked {
@@ -114,6 +115,13 @@ func (c *command) status() error {
 		c.quiet = true // the warnings are a part of the answer
 		s := c.newSite(st)
 		defer s.close()
+		// A folder of development mode without data of its own yet gets
+		// them as development mode does when it starts.
+		if path := c.project.Data(); path != "" && c.project.Config.Database == "" {
+			if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+				s.takeData()
+			}
+		}
 		status = s.status(c.pages)
 	}
 	if err := c.print(status, func() string { return c.words(status) }); err != nil {
@@ -128,23 +136,15 @@ func (c *command) status() error {
 // ask asks the development mode that runs for the project how the site
 // stands, if one does.
 func (c *command) ask() (Status, bool) {
-	written, err := os.ReadFile(c.project.Path(project.Output, devFile))
-	if err != nil {
-		return Status{}, false
-	}
-	var note devNote
-	if json.Unmarshal(written, &note) != nil || note.Address == "" || !sameFolder(note.Root, c.project.Root) {
+	note, found := c.devNote()
+	if !found {
 		return Status{}, false
 	}
 	address := url.URL{Scheme: "http", Host: note.Address, Path: statusPath}
 	if c.pages != nil {
 		address.RawQuery = url.Values{"pages": {*c.pages}}.Encode()
 	}
-	// Development mode runs on this machine: no proxy stands in between,
-	// and one that stopped refuses at once. An answer may take as long as
-	// an update does.
-	client := &http.Client{Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext}}
-	response, err := client.Get(address.String())
+	response, err := devClient.Get(address.String())
 	if err != nil {
 		return Status{}, false
 	}
@@ -156,6 +156,25 @@ func (c *command) ask() (Status, bool) {
 	}
 	return status, true
 }
+
+// devNote reads where the development mode that runs for the project
+// answers, if one has told so in devFile.
+func (c *command) devNote() (devNote, bool) {
+	written, err := os.ReadFile(c.project.Out(devFile))
+	if err != nil {
+		return devNote{}, false
+	}
+	var note devNote
+	if json.Unmarshal(written, &note) != nil || note.Address == "" || !sameFolder(note.Root, c.project.Root) {
+		return devNote{}, false
+	}
+	return note, true
+}
+
+// devClient asks development mode. It runs on this machine: no proxy
+// stands in between, and one that stopped refuses at once. An answer may
+// take as long as an update does.
+var devClient = &http.Client{Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext}}
 
 // sameFolder tells whether two paths name one folder, by whatever links.
 func sameFolder(a, b string) bool {
@@ -190,13 +209,23 @@ type site struct {
 	position int64           // where the journal of the data database stood for the latest update
 	compiled *compile.Result // the compiled project, if the latest update got as far
 	failed   error           // what stopped the latest update
+	// dataFailed is what stopped the latest taking of the data, until one
+	// succeeds: the site shows the data taken before.
+	dataFailed error
+
+	// taking lets the data be taken one taking at a time. It is taken
+	// after mu, or alone: an update need not wait for a slow source.
+	taking sync.Mutex
+	// waiting is the taking of the data that was asked for and has not
+	// begun: see take.
+	passes  sync.Mutex
+	waiting *pass
 }
 
-// newSite returns the site of the project kept in st.
+// newSite returns the site of the project kept in st. Its data database is
+// opened by the first update: development mode may take its data first.
 func (c *command) newSite(st *store.Store) *site {
-	s := &site{c: c, store: st}
-	s.open()
-	return s
+	return &site{c: c, store: st}
 }
 
 // open opens the data database of the project, if it has one and it is
@@ -236,21 +265,30 @@ var errClosed = errors.New("development mode has stopped")
 func (s *site) update() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.bring()
+	_, err := s.bring()
+	return err
 }
 
-// bring is update for a caller that holds mu.
-func (s *site) bring() error {
+// bring is update for a caller that holds mu. It returns what the update
+// did, nothing when nothing had changed.
+func (s *site) bring() (*evaluate.Report, error) {
 	if s.closed {
-		return errClosed
+		return nil, errClosed
 	}
 	replaced := s.replaced()
 	seen, same, err := s.c.look(s.seen)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if s.ran && same && !replaced && !s.moved() && !s.outdated() {
-		return s.failed
+		return nil, s.failed
+	}
+	if !same && s.c.dataEdited(s.seen, seen) {
+		// An edit of data/ is an edit of the code of the tables.
+		s.taking.Lock()
+		report, err := s.c.retake()
+		s.taking.Unlock()
+		s.took(report, err)
 	}
 	s.ran, s.seen = true, seen
 	// An update that fails tells nothing of the journal. Where it stood
@@ -274,7 +312,7 @@ func (s *site) bring() error {
 	if s.updated != nil {
 		s.updated(report, err)
 	}
-	return err
+	return report, err
 }
 
 // ofProject tells whether an error is one of the project: its files and
@@ -414,12 +452,13 @@ func (c *command) look(last snapshot) (snapshot, bool, error) {
 }
 
 // status brings the site up to date and tells how it stands, with the
-// pages whose addresses contain pages, when it is given.
+// pages whose addresses contain pages, when it is given. Data that could
+// not be taken stops the site from being up to date as well.
 func (s *site) status(pages *string) Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	failed := s.bring()
-	status := Status{Errors: problems(failed), Warnings: []Problem{}}
+	_, failed := s.bring()
+	status := Status{Errors: append(problems(s.dataFailed), problems(failed)...), Warnings: []Problem{}}
 	// The warnings of the compiler hold for the files as they are once
 	// they compile, even if computing the site fails.
 	if s.compiled != nil {
@@ -644,7 +683,7 @@ func (c *command) note(addr net.Addr, id string) error {
 		return err
 	}
 	// Written whole or not at all: status may read it at any moment.
-	file, err := os.CreateTemp(c.project.Path(project.Output), ".dev-*")
+	file, err := os.CreateTemp(c.project.Out(), ".dev-*")
 	if err != nil {
 		return err
 	}
@@ -656,13 +695,13 @@ func (c *command) note(addr net.Addr, id string) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), c.project.Path(project.Output, devFile))
+	return os.Rename(file.Name(), c.project.Out(devFile))
 }
 
 // forget removes devFile, unless another development mode of the project
 // has written its own since.
 func (c *command) forget(id string) {
-	path := c.project.Path(project.Output, devFile)
+	path := c.project.Out(devFile)
 	var note devNote
 	if written, err := os.ReadFile(path); err == nil && json.Unmarshal(written, &note) == nil && note.ID == id {
 		os.Remove(path)

@@ -40,15 +40,16 @@ Install Go 1.27 and Bun or Node 24. Run `bun install` from the repository root t
 ```sh
 bun install
 go build -o bin/shugo ./cmd/shugo
-bin/shugo dev examples/basic          # http://localhost:4321
+bin/shugo dev examples/basic          # http://localhost:4321, a site of its own in _dev/
 ```
 
 ```sh
 bin/shugo build examples/basic        # compile and evaluate all pages
 bin/shugo update examples/basic       # reevaluate pages and blocks affected by changes
+bin/shugo update -dev examples/basic  # have the running dev take the data again
 bin/shugo serve examples/basic        # serve the site
 bin/shugo export examples/basic       # write files to examples/basic/_build/dist
-bin/shugo status examples/basic       # report errors and warnings; -pages / lists every page
+bin/shugo status examples/basic       # report errors and warnings of the site of dev; -pages / lists every page
 ```
 
 Once the npm packages are published, a site project can run `bun add shugo` and then `bunx shugo build`. The package includes types for the `shugo` module. The project's `tsconfig.json` can be as short as `{ "extends": "shugo/tsconfig.json" }`. Build the packages with `go run npm/make.go -version 0.1.0`. The [command-line reference](spec/cli.md) covers the package layout and installation.

@@ -126,7 +126,7 @@ func walkThrough(project, shugo string) error {
 		if err != nil {
 			return err
 		}
-		pending, err := lookAtData(filepath.Join(project, filepath.FromSlash(shugoproject.Database)))
+		pending, err := lookAtData(filepath.Join(project, shugoproject.Output, shugoproject.DataFile))
 		if err != nil {
 			return err
 		}

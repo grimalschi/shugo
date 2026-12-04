@@ -21,6 +21,7 @@ data/            the sync of the data; shugo update runs it
   cms.ts         code the tables share, and their files: anything else
 public/          files served as they are: /robots.txt, /img/logo.svg
 _build/          written by shugo, the data database data.db among it; never edit, never commit
+_dev/            written by shugo dev and shugo status: a site of their own; never edit, never commit
 ```
 
 Only `src/pages/` is required. Every `.svelte` file lives in `src/`. `@/` in an import is `src/`: `import { price } from "@/lib/shop"`.
@@ -387,7 +388,7 @@ export async function since(moment: Date) {   // optional: the rows changed afte
 - A list is enough for most tables. One too large to hold yields its rows instead: `export async function* all()` reads its source page by page and `yield* page`, and `shugo update` writes every row as it comes. A generator or `iterate()` of SQLite does as well.
 - `shugo update` calls `all()`; a row it does not give is removed. `shugo update -since last` calls `since()` where a table has it; deletions the source does not tell of go at the next update without `-since`.
 - Export `all` and `since` only. Everything else in `data/` is the tables' own: the code they share, `data/cms.ts`, the JSON or Markdown they read, folders. A JSON file beside a table is imported, `import items from "./items.json"`, and read anew at every update. Pages never import `data/`. The files run in the folder of the project and may `await`; keys come from the environment.
-- `shugo build`, `shugo dev` and `shugo status` do not call the tables: run `shugo update` when the source changed.
+- `shugo build` does not call the tables: run `shugo update` when the source changed. `shugo dev` keeps a copy of the data of its own in `_dev/`: it calls the tables when it starts, calls a table again when its file changes, and otherwise when `shugo update -dev` asks it to.
 
 ### Rules for the database
 

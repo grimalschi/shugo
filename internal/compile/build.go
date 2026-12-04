@@ -94,7 +94,7 @@ func Build(p *project.Project) (*Result, error) {
 	if err := b.findShown(routes); err != nil {
 		return nil, err
 	}
-	output := p.Path(project.Output)
+	output := p.Out()
 	assets := filepath.Join(output, Assets)
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		return nil, err
@@ -247,13 +247,13 @@ func writeHashedFile(path string, contents []byte) error {
 
 // Load reads a project that Build has compiled before.
 func Load(p *project.Project) (*Result, error) {
-	data, err := os.ReadFile(p.Path(project.Output, Site))
+	data, err := os.ReadFile(p.Out(Site))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("the project is not compiled yet: run `shugo build` first")
 	} else if err != nil {
 		return nil, err
 	}
-	code, err := os.ReadFile(p.Path(project.Output, Bundle))
+	code, err := os.ReadFile(p.Out(Bundle))
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +264,7 @@ func Load(p *project.Project) (*Result, error) {
 	result := &Result{Site: site, ID: digest(data, code)}
 	// A project compiled by an older Shugo has no warnings kept, and a
 	// damaged list of them is no reason not to show the site.
-	if warned, err := os.ReadFile(p.Path(project.Output, Warned)); err == nil {
+	if warned, err := os.ReadFile(p.Out(Warned)); err == nil {
 		json.Unmarshal(warned, &result.Warnings)
 	}
 	return result, nil
@@ -395,7 +395,7 @@ func hashFile(path string) string {
 // compiled project is out of date, and computing it again would show the
 // old code.
 func Changed(p *project.Project) (bool, error) {
-	data, err := os.ReadFile(p.Path(project.Output, Sources))
+	data, err := os.ReadFile(p.Out(Sources))
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	} else if err != nil {
@@ -917,7 +917,7 @@ func (b *builder) serverOptions(entry string, islands *islandOutput, spas *spaOu
 		Alias:         map[string]string{"@": filepath.Join(root, project.Source)},
 		Plugins:       []api.Plugin{plugin},
 		AbsWorkingDir: root,
-		Outfile:       filepath.Join(root, project.Output, Bundle),
+		Outfile:       b.project.Out(Bundle),
 		Sourcemap:     api.SourceMapLinked,
 		LegalComments: api.LegalCommentsNone,
 		Metafile:      true,

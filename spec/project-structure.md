@@ -38,6 +38,7 @@ data/            the sync of the data: shugo update runs it
   cms.ts         code the tables share, and the files they read: anything not *.table.ts
 public/          files that are given as is: /robots.txt, /img/logo.svg
 _build/          result of the framework, data.db among it; git is not included
+_dev/            the site of development mode, with its own data.db; git is not included
 ```
 
 - Only the `src/pages/` folder is required. Without `src/document.html`, the document of the framework is taken.
@@ -63,7 +64,7 @@ _build/          result of the framework, data.db among it; git is not included
 | Field | What does it mean? |
 | --- | --- |
 | `site` | address at which the site is published; it is built `page.url` |
-| `database` | the data database read by `query`, when a program other than `shugo update` writes it: `"site.db"`. A project with tables in `data/` needs none: its database is `_build/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
+| `database` | the data database read by `query`, when a program other than `shugo update` writes it: `"site.db"`. A project with tables in `data/` needs none: its database is `_build/data.db`, and development mode keeps a copy in `_dev/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |
 
@@ -77,13 +78,21 @@ All fields are optional. Unknown field is an error.
 | `site.json` | project framework: files, routes, the screens of SPAs, the document of the pages, link to island styles and programs |
 | `sources.json` | from which files the project is assembled, with each hash, together with `src/document.html`; frame format, version of Svelte and build revision: `shugo update` understands that the project needs to be reassembled |
 | `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
-| `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
 | `assets/` | collected styles, and the browser modules of islands and SPAs; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
 | `data.db` | the data database of a project with tables in `data/`: what the tables gave, with the journal of its changes |
 | `data/` | the tables of `data/` as `shugo update` bundles and runs them, and its lock `update.lock` beside |
 | `dist/` | site in files after `shugo export` |
+
+### `_dev`
+
+What `shugo dev` and `shugo status` write: a site of development mode, beside the one in `_build/`, which they never touch. The files are those of `_build/`, without `dist/`, and one more:
+
+| File | What is it |
+| --- | --- |
+| `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` and `shugo update -dev` |
+| `data.db` | the copy of the data of `data/` that development mode takes for itself: see [Data of development mode](cli.md#data-of-development-mode) |
 
 Packages from npm that import page code are collected in `eval.mjs` with it: when calculating `node_modules` is not readable. Each package file included in the build is a source with a hash, like a project file: after updating the package, `shugo update` collects the project again. `package.json` and packet manager lock files — `bun.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` — are also sources: they can be seen updating what is taken from `node_modules` past the build, for example Tailwind. The server part of Svelte is going to be the same — from the package `svelte`, which puts the package `shugo`.
 
