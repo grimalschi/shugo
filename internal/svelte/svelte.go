@@ -451,11 +451,6 @@ var (
 	}
 )
 
-// Modules lists the modules of Svelte that a page may import.
-func Modules() []string {
-	return slices.Clone(serverModules)
-}
-
 // Resolving marks a resolution that a plugin of Shugo asks the bundler for,
 // to find a file as the bundler itself would: every plugin of Shugo leaves
 // it to the bundler, and none asks again.

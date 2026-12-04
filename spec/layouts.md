@@ -12,7 +12,7 @@ A layout wraps pages in shared markup such as a header and footer. Put the docum
 - Shugo stores layouts and pages separately. Changes to a layout's data recompute the layout, and changes to a page recompute the page. A layout that depends on the URL has one record per page. Other layouts have one record for the site (November 22, 2026).
 - A layout is a Svelte 5 component. It receives the page as a `children` snippet and renders it with `{@render children()}`. Pages contribute titles and metadata through `<svelte:head>`. This replaces `<g-slot />` and `<title slot="head">` (November 21, 2026).
 - `src/document.html` holds `<html>`, `<head>`, and `<body>`, with placeholders `%shugo.head%` and `%shugo.body%`. It serves the same role as `src/app.html` in SvelteKit. The root layout is a regular component (November 22, 2026).
-- The document is named `src/document.html` and stays a file of its own rather than a part of the root layout. `src/site.html`, its name until then, and `src/app.html`, its name in SvelteKit, are build errors that say where the file goes (November 24, 2026). [Decision 62](decisions.md#62-the-document-srcdocumenthtml-how-made)
+- The document is named `src/document.html` and stays a file of its own rather than a part of the root layout. `src/app.html`, its name in SvelteKit, is a build error that says where the file goes (November 24, 2026). [Decision 62](decisions.md#62-the-document-srcdocumenthtml-how-made)
 
 ## Implemented, pending approval
 
@@ -57,7 +57,7 @@ A layout inside an SPA folder wraps its screens in the browser. With the site do
 - The document is plain HTML. Its `lang` attribute sets the language of the pages that use it.
 - If `src/document.html` is missing, Shugo uses the document above without the `lang` attribute.
 - Put `<html>`, `<head>`, `<body>`, and `<!doctype>` in the document. The build rejects them in layouts, pages, and other components.
-- The build rejects `src/app.html` and `src/site.html`. Rename such a file to `src/document.html`, or remove it if the project has that one too.
+- The build rejects `src/app.html`. Rename it to `src/document.html`, or remove it if the project has that one too.
 
 ### Rendering the page
 

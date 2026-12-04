@@ -25,6 +25,13 @@ On such a host these take the place of two earlier decisions: of November 20, 20
 
 With the store read where it lies, the decisions of November 24 about a folder `_serve/`, a copy of it, the removal of links from the copy and a check of it have no use. Nothing outside is copied, moved or checked: the host starts `update`, and `serve` reads the folder.
 
+### Set aside
+
+- **Sending changes** from the sandbox to a store of the server's own (`publish`): 6–8 ms for a price at any size. With the store read where it lies, it is not needed either.
+- **A sandbox per site for `serve`**: about 100 MB for a running site against 37 MB without one. One `serve` shows them all instead.
+- **SQLite through WebAssembly** (`ncruces/go-sqlite3`): every access to memory is checked, but a connection in the hands of a stranger can map a file over the memory of another, and nothing switches the ordinary file system off. modernc stays.
+- **The prototype of November 23**, `shugo work`, which ran Shugo inside one command and asked the outside for the data.
+
 ### The host's rules
 
 They are for Creai; Shugo does nothing for them.

@@ -96,10 +96,6 @@ What `shugo dev` and `shugo status` write: a site of development mode, beside th
 | `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` and `shugo update -dev` |
 | `data.db` | the copy of the data of `data/` that development mode takes for itself: see [Data of development mode](cli.md#data-of-development-mode) |
 
-### Switching from `.shugo`
-
-Rename `.shugo` templates to `.svelte` and fix the import paths: the build finds both old files and old imports and tells you how to name them. In TypeScript components, add `lang="ts"`. Types there erases Svelte, so type import via `import type`, and instead of `enum` write object `as const`. Then run `shugo build`: the repository of the previous version of Shugo is not readable, and the site is re-calculated.
-
 ## Open questions
 
 - `shugo init` is a new project with an example, `src/document.html`, `package.json` with a package of `shugo`, `tsconfig.json` in one line and a memo for the agent: it is decided to do (the decision of 21 on November 2026 years), until done.

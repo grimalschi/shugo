@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -18,8 +17,8 @@ func TestTemplates(t *testing.T) {
 		"src/components/Card.svelte",
 		"src/components/Cart.island.svelte",
 		"src/styles/main.css",
-		"src/node_modules/pkg/Page.shugo",
-		"src/.archive/Page.shugo",
+		"src/node_modules/pkg/Page.svelte",
+		"src/.archive/Page.svelte",
 		"node_modules/pkg/Page.svelte",
 	)
 	files, err := p.Templates()
@@ -115,17 +114,6 @@ func TestPageModules(t *testing.T) {
 	}
 	if want := []string{"src/pages/api/[slug].json.js", "src/pages/sitemap.xml.ts"}; !slices.Equal(files, want) {
 		t.Fatalf("got %q, want %q", files, want)
-	}
-}
-
-func TestLegacyTemplatesRequireRename(t *testing.T) {
-	// Opening the project still works. Serving a compiled site does not
-	// enumerate its source templates.
-	p := templateProject(t, "src/pages/index.shugo")
-	_, err := p.Templates()
-	diagnostic := "src/pages/index.shugo: rename this template to src/pages/index.svelte and update its imports"
-	if err == nil || !strings.Contains(err.Error(), diagnostic) {
-		t.Fatalf("got %v, want diagnostic %q", err, diagnostic)
 	}
 }
 

@@ -62,13 +62,6 @@ func TestSearchIslands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	settings, err := os.ReadFile(filepath.Join(demo, "shugo.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(s.root, "shugo.json"), settings, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	// The tables of data/ read the JSON files beside them.
 	sync := func(tables ...string) {
 		t.Helper()

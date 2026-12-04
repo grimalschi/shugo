@@ -41,7 +41,7 @@ Svelte's `render()` returns the head and body separately. Shugo inserts them int
 
 Svelte renders the HTML. The tests compare the final pages with Svelte's output after block splitting, comment removal, and head assembly.
 
-- **Reference tasks.** `test/svelte/` contains components for 30 benchmark tasks and the HTML that Svelte 5.59.1 returns for each dataset. `TestSvelteTasks` builds each task as a site and checks its pages against that HTML. Regenerate the reference output with `cd test/svelte && bun install && bun render.mjs`. Before November 22, 2026, this test compared Shugo's own compiler with Svelte.
+- **Reference tasks.** `test/svelte/` contains components for 30 benchmark tasks and the HTML that Svelte 5.59.1 returns for each dataset. `TestSvelteTasks` builds each task as a site and checks its pages against that HTML. Regenerate the reference output with `bun test/svelte/render.mjs` from the root of the repository, after `bun install`. Before November 22, 2026, this test compared Shugo's own compiler with Svelte.
 - **Comments.** `TestNoCommentsOfSvelte` builds a page with all Svelte block types, shared components in the head, and `$props.id()`. It checks that Svelte's comments are stripped and comments from `{@html}` remain.
 - **Templates.** The expected HTML in `test/template_test.go` comes from the same templates rendered by Svelte.
 - **Behavior across block boundaries.** `TestSvelteSemanticsAcrossBlocks` covers `bind:`, conditional snippets, a `<select>` containing a snippet, `$props.id()` in a snippet rendered twice, `<title>` from a snippet, snippet names with accented letters, extra snippet arguments, and `slot` on a custom element. The expected HTML comes from rendering the same files in Svelte.
