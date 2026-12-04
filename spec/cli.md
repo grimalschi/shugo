@@ -145,7 +145,14 @@ JSON includes the same counts and step durations in milliseconds.
 
 ### Errors
 
-When the build is missing, stale, or incompatible, `shugo update` exits with status `1` and writes the reason and a `shugo build` hint to standard error before running adapters. This also applies with `-json`.
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The command succeeded. |
+| `1` | The command failed, for example because a data source returned an error. |
+| `2` | Shugo rejected the command line. |
+| `3` | `shugo update` requires a current, compatible build. |
+
+`shugo update` checks for a missing, stale, or incompatible build before running adapters. It writes the reason and a `shugo build` hint to standard error. The exit statuses also apply with `-json`.
 
 ```text
 $ shugo update

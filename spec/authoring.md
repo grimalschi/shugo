@@ -56,7 +56,7 @@ Run these commands through the package manager, for example `bunx shugo build`. 
 
 `shugo status` tells the same errors and warnings for the files and the data as they are now, or `ok` when nothing stops the site. While `shugo dev` runs, it asks `shugo dev` and does not compute the site again. `-json` gives the answer to programs, and `-pages TEXT` adds the pages whose address contains the text, with the file of each route.
 
-Run `shugo build` for the first build or after changing the site code. Each build calls `all()` on every adapter table, compiles the site, and computes all pages. `shugo update` requires a current, compatible build. If the build is missing, stale, or incompatible, it exits with code `1` and a build hint before syncing any tables. [CLI errors](cli.md#errors)
+Run `shugo build` for the first build or after changing the site code. Each build calls `all()` on every adapter table, compiles the site, and computes all pages. `shugo update` requires a current, compatible build. If the build is missing, stale, or incompatible, it exits with code `3` and a build hint before syncing any tables. [CLI errors](cli.md#errors)
 
 After validation, `shugo update` calls the tables in `data/` and writes the rows that differ. `-since last` asks for changes since the last sync where supported, and `-table products` syncs one table. Shugo uses the database journal to compute the pages and components that read changed data. It can recompute all pages from the existing build when the journal cannot identify individual changes. See [Data from sources](#data-from-sources).
 

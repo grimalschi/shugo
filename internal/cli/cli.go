@@ -94,6 +94,9 @@ var options = map[string][]string{
 // errShown ends a command whose output has told what went wrong.
 var errShown = errors.New("told in the output")
 
+// errBuildRequired marks an update that needs a new build.
+var errBuildRequired = errors.New("Run `shugo build` for this project")
+
 // Main runs the command and returns its exit status.
 func Main(arguments []string, stdout, stderr io.Writer) int {
 	return Run(context.Background(), arguments, stdout, stderr)
@@ -212,6 +215,9 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	if err != nil {
 		if !errors.Is(err, errShown) {
 			c.report(err)
+		}
+		if errors.Is(err, errBuildRequired) {
+			return 3
 		}
 		return 1
 	}
@@ -401,7 +407,7 @@ func (c *command) openUpdate(buildID string) (*store.Store, error) {
 }
 
 func buildRequired(err error) error {
-	return fmt.Errorf("%w. Run `shugo build` for this project", err)
+	return fmt.Errorf("%w. %w", err, errBuildRequired)
 }
 
 // lock holds the project for one build or update: a command that starts while
