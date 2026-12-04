@@ -72,7 +72,7 @@ func remembered(database string) (map[string]string, error) {
 // that differ are written, so the journal the triggers of Shugo keep gets
 // exactly the rows that changed. With dropGone, the tables of files no
 // longer among tables go away.
-func apply(database, staging string, tables []string, dropGone, allowRemoval bool) (map[string]counts, []string, error) {
+func apply(database, staging string, tables []string, dropGone bool) (map[string]counts, []string, error) {
 	db, err := open(database, "rwc")
 	if err != nil {
 		return nil, nil, err
@@ -121,7 +121,7 @@ func apply(database, staging string, tables []string, dropGone, allowRemoval boo
 
 	out := map[string]counts{}
 	for _, one := range all {
-		c, err := applyTable(tx, one.name, one.mode == "all", allowRemoval)
+		c, err := applyTable(tx, one.name, one.mode == "all")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -202,7 +202,7 @@ func columnsOf(tx *sql.Tx, schema, table string) ([]column, error) {
 
 // applyTable writes one table of the staging database into the data
 // database: all its rows when whole, else the changes it holds.
-func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, error) {
+func applyTable(tx *sql.Tx, name string, whole bool) (counts, error) {
 	var c counts
 	target, source := "main."+quote(name), "s."+quote(name)
 	var exists int
@@ -254,30 +254,19 @@ func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, erro
 		return "NULL"
 	}
 
-	missing := `"id" NOT IN (SELECT "id" FROM ` + source + ")"
-	if whole {
-		var total, gone int64
-		if err := tx.QueryRow("SELECT count(*) FROM " + target).Scan(&total); err != nil {
-			return c, err
-		}
-		if err := tx.QueryRow("SELECT count(*) FROM " + target + " WHERE " + missing).Scan(&gone); err != nil {
-			return c, err
-		}
-		if gone > 10 && gone*2 > total && !allowRemoval {
-			return c, fmt.Errorf("all() of the table %s would remove %d of its %d rows. If the source intentionally removed those rows, rerun the command with -allow-removal", name, gone, total)
-		}
-		result, err := tx.Exec("DELETE FROM " + target + " WHERE " + missing)
-		if err != nil {
-			return c, err
-		}
-		c.removed, _ = result.RowsAffected()
-	} else {
-		result, err := tx.Exec(`DELETE FROM `+target+` WHERE "id" IN (SELECT id FROM s._shugo_drop WHERE name = ?) AND `+missing, name)
-		if err != nil {
-			return c, err
-		}
-		c.removed, _ = result.RowsAffected()
+	// all() is the whole table: the rows it did not give are gone, every
+	// row when it gave none. since() names the rows it deleted.
+	gone := `"id" NOT IN (SELECT "id" FROM ` + source + ")"
+	var args []any
+	if !whole {
+		gone = `"id" IN (SELECT id FROM s._shugo_drop WHERE name = ?) AND ` + gone
+		args = append(args, name)
 	}
+	removed, err := tx.Exec("DELETE FROM "+target+" WHERE "+gone, args...)
+	if err != nil {
+		return c, err
+	}
+	c.removed, _ = removed.RowsAffected()
 
 	// The rows that differ are found from the staging table, a few rows
 	// when the table gave its changes, and looked up in the data database by

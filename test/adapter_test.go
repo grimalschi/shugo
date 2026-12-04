@@ -230,6 +230,37 @@ func TestAdapter(t *testing.T) {
 	}
 }
 
+// Shugo trusts all(): the rows it does not give go, every row when it gives
+// an empty list, and their pages with them.
+func TestAllRemovesWhatItDoesNotGive(t *testing.T) {
+	s := newSite(t, adapterProject)
+	s.store.Close()
+	if out, errs, status := shugo(t, "build", s.root); status != 0 {
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+	}
+	var many []map[string]any
+	for i := range 30 {
+		many = append(many, map[string]any{"id": fmt.Sprintf("i%d", i), "title": "Item", "price": i, "updated_at": "2026-11-20T10:00:00.000Z"})
+	}
+	for _, command := range []string{"update", "build"} {
+		for _, rows := range []int{2, 0} {
+			writeSource(s, many, nil)
+			if out, errs, status := shugo(t, "update", s.root); status != 0 {
+				t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+			}
+			writeSource(s, many[:rows], nil)
+			out, errs, status := shugo(t, command, "-json", s.root)
+			if status != 0 {
+				t.Fatalf("%s with %d rows: %d\n%s\n%s", command, rows, status, out, errs)
+			}
+			report, synced := syncReport(t, out)
+			if items := synced.Tables[0]; items.Called != "all()" || items.Rows != rows || items.Removed != int64(len(many)-rows) || report.Pages.Total != 1+rows {
+				t.Errorf("%s with %d rows: %+v, %d pages", command, rows, items, report.Pages.Total)
+			}
+		}
+	}
+}
+
 func TestUpdateRejectsUnusableBuildBeforeSync(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -351,25 +382,6 @@ func TestAdapterMistakes(t *testing.T) {
 	mistake("data/items.table.ts and data/more/items.table.ts are both the table items: a table has one file")
 	if err := os.RemoveAll(filepath.Join(s.root, "data", "more")); err != nil {
 		t.Fatal(err)
-	}
-
-	// A source that answers with almost nothing does not empty a table.
-	var many []map[string]any
-	for i := range 30 {
-		many = append(many, map[string]any{"id": fmt.Sprintf("i%d", i), "title": "Item", "price": i, "updated_at": "2026-11-20T10:00:00.000Z"})
-	}
-	for _, command := range []string{"update", "build"} {
-		writeSource(s, many, nil)
-		if out, errs, status := shugo(t, "update", s.root); status != 0 {
-			t.Fatalf("update: %s %s", out, errs)
-		}
-		writeSource(s, many[:2], nil)
-		if out, errs, status := shugo(t, command, s.root); status != 1 || !strings.Contains(errs, "all() of the table items would remove 28 of its 30 rows") {
-			t.Errorf("%s: %d\n%s\n%s", command, status, out, errs)
-		}
-		if out, errs, status := shugo(t, command, "-allow-removal", s.root); status != 0 {
-			t.Errorf("%s -allow-removal: %d\n%s\n%s", command, status, out, errs)
-		}
 	}
 
 	// The setting that named the database is called database now.

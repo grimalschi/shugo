@@ -31,7 +31,6 @@ The directory is the site project. It defaults to the current directory.
 | `-check` | With `update`, reevaluate everything and report which pages changed despite reading no changed rows. |
 | `-since last` or `-since moment` | With `update`, call `since()` where supported, using the moment Shugo remembers for each table or the supplied moment in ISO 8601 or seconds of Unix time. By default, each selected table runs `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
-| `-allow-removal` | With `build` or `update`, let `all()` of a table remove more than ten rows and more than half its rows. |
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |

@@ -111,8 +111,6 @@ type Options struct {
 	Since string
 	// Tables are the tables to sync; all of them when there are none.
 	Tables []string
-	// AllowRemoval lets all() remove most of a table.
-	AllowRemoval bool
 	// Log takes what the code of the tables prints.
 	Log io.Writer
 }
@@ -233,7 +231,7 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 	if err := os.MkdirAll(filepath.Dir(database), 0o755); err != nil {
 		return nil, err
 	}
-	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0, options.AllowRemoval)
+	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0)
 	if err != nil {
 		return nil, err
 	}

@@ -387,7 +387,8 @@ export async function since(moment: Date) {   // optional: the rows changed afte
 - Every row has an `id`, a text or a number. The other fields are the columns: text, numbers, `true`/`false`, `Date`, objects and lists; one kind of value in a column. No schema is written.
 - A row with `deleted_at` is a deleted row: the table loses it. A table with `since()` gives `updated_at` in every row of both functions.
 - A list is enough for most tables. One too large to hold yields its rows instead: `export async function* all()` reads its source page by page and `yield* page`, and `shugo update` writes every row as it comes. A generator or `iterate()` of SQLite does as well.
-- `shugo build` and a plain `shugo update` call `all()`. Shugo removes rows absent from the returned list. `shugo update -since last` calls `since()` where a table supports it and has a remembered moment. Deletions the source omits are picked up the next time Shugo calls `all()`.
+- `shugo build` and a plain `shugo update` call `all()`, and Shugo removes the rows it does not return: an empty list empties the table. When the source fails or answers in part, throw instead of returning fewer rows.
+- `shugo update -since last` calls `since()` where a table supports it and has a remembered moment. Deletions the source omits are picked up the next time Shugo calls `all()`.
 - Export `all` and `since` only. Everything else in `data/` is the tables' own: the code they share, `data/cms.ts`, the JSON or Markdown they read, folders. A JSON file beside a table is imported, `import items from "./items.json"`, and read anew at every update. Pages never import `data/`. The files run in the folder of the project and may `await`; keys come from the environment.
 - `shugo dev` and `shugo status` use the existing database. They can evaluate the site when adapter sources are unavailable.
 

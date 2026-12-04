@@ -5,13 +5,13 @@
 ## Decisions
 
 - **A list, or rows one at a time.** A table returns its rows as a list, which is enough for most tables, or yields them one at a time when the list is too large to hold. Both commands stage rows as they arrive. Incremental evaluation reads the journal in batches. Accepted by the author of the project on 23 November 2026, once a gigabyte was measured. [Memory](#memory)
-- **Large removals require `-allow-removal`.** An `all()` that would remove more than ten rows and more than half of its table rolls back the sync unless `-allow-removal` is set. This protects against incomplete responses from a source. Rows that `since()` gives with `deleted_at` are removed without the check. Kept as it was by the author of the project on 23 November 2026. [Failures](#failures)
+- **Shugo trusts `all()`.** The rows `all()` does not return are removed, all of them when it returns an empty list. Decided by the author of the project on 4 December 2026, in place of the stop on large removals and `-allow-removal`. [Failures](#failures)
 
 ## Implemented, pending approval
 
 ### Stages
 
-`shugo build` calls `all()` on every adapter table before compiling and evaluating the entire site. `shugo update` requires a current, compatible build before running the tables. Either command accepts `-allow-removal`. The `-since` and `-table` options apply to `shugo update`.
+`shugo build` calls `all()` on every adapter table before compiling and evaluating the entire site. `shugo update` requires a current, compatible build before running the tables. The `-since` and `-table` options apply to `shugo update`.
 
 1. **Lock.** The command holds an exclusive SQLite transaction on `_build/update.lock`. Builds and updates acquire the same lock, which SQLite releases if the process exits. An update checks the build inputs, artifacts, and site store under this lock before starting the sync.
 2. **Tables.** Every file of `data/`, the folder beside `src/`, whose name ends with `.table.ts` or `.table.js` is a table named after it, at any depth. Everything else in `data/` is the tables' own: the code they share and the files they read. A name is letters, digits and `_`, starting with a letter; two files of one table are an error that names both. `-table` chooses some of them.
@@ -48,7 +48,7 @@ A project with tables keeps its data database in `_build/data.db` by default. Ru
 
 ### Failures
 
-A table error or an invalid row stops the sync before Shugo applies the staged rows. If the removal guard trips while applying the staged rows, Shugo rolls back that transaction. Use `-allow-removal` when the removals are expected.
+A table error or an invalid row stops the sync before Shugo applies the staged rows, and the data stays as it was. So a table whose source fails, or answers with part of its records, throws instead of returning fewer rows.
 
 The adapter sync commits before a build compiles the site or an update evaluates pages. A later error leaves the synced rows in the data database. Evaluation writes page and block records in a separate transaction. Rerun `shugo build` if a failed build leaves unusable artifacts.
 
