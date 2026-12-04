@@ -211,10 +211,7 @@ func (s *site) run(p *pass) {
 		s.waiting = nil // whoever asks from now on asks for another
 	}
 	s.passes.Unlock()
-	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
+	if s.closed.Load() {
 		s.taking.Unlock()
 		p.err = errClosed
 		return
