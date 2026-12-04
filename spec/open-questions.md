@@ -21,7 +21,7 @@ There is nothing to wait on the page: `await` in `<script>` and in the markup - 
 
 ### 2. Reading past the database: files in the page code
 
-The code of the pages can read the file immediately, without waiting: `readFileSync` from `node:fs`, and at the top of the module - and wait for the network, `await fetch(…)`. This update does not track the file, and the page remains the same until it is calculated by `shugo build` or finds `shugo update -check`. The file that is imported, `import posts from "../../data/posts.json"`, is part of the code, and changing it reassembles the project; it's not about it.
+Page code can read files with `readFileSync` from `node:fs` or use `await fetch(…)` at the top of a module. These reads escape update tracking. `shugo build` recomputes the page, and `shugo update -check` can detect the difference. An import such as `import posts from "../../data/posts.json"` makes the file a build input. When that file changes, `shugo update` reports that the site needs a rebuild.
 
 - a) import of `node:fs` and neighboring modules that read past the base — `fs`, `child_process`, `net`, `http`, — in the site code — build error, intentionally, to see where it is needed; in the package — a warning with the name of the package: many packages take `fs` for what;
 - b) only warnings, both in the site code and in packages;

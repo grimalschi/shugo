@@ -2,7 +2,7 @@
 
 A shop with a configurable number of products, a page for each product, category listings of 24 products per page, a header with navigation and a featured product, and recommendations.
 
-The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's own system and its programs. Every row there keeps `updated_at`, and a deleted row stays with `deleted_at`. The site takes the data through the [data adapter](../../docs/proposals/data-adapter.md): every `*.table.ts` file of `data/` is a table, its `all()` gives all the rows and its `since(moment)` the rows changed after the moment. `shugo update` calls them and writes what differs into the data database of the site, `_build/data.db`, which only Shugo writes.
+The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's own system and its programs. Every row there keeps `updated_at`, and a deleted row stays with `deleted_at`. Each `*.table.ts` file in `data/` defines an adapter table. `shugo build` calls `all()` on every table. After a build, `shugo update -since last` calls `since(moment)` where the table supports it and has a remembered moment. Both commands write the rows that differ into `_build/data.db`. [Data adapter](../../docs/data-adapter.md)
 
 Pages read that database with `query` from `shugo`, and each row records which columns were read. The benchmark checks that a change in the shop reevaluates only the readers of the changed columns in the changed rows. Export writes only pages whose HTML changed. See [how it works](../../README.md#how-it-works) and the [change tracking design](../../docs/change-tracking.md).
 
@@ -16,12 +16,12 @@ node examples/catalog/stand.mjs --size 10000         # or use Bun. Pass --runtim
 The benchmark runs the following steps.
 
 1. Generates the shop's database, `shop/shop.db`, for `--size` products. The same size always produces the same shop.
-2. Builds the site with `shugo update`: every table of `data/` gives all its rows, and the site is built from them. On the first build, Shugo creates the indexes that page queries need in its data database, and the benchmark reports them.
+2. Runs `shugo build` to load all rows from the adapter tables and build the site. On the first build, Shugo creates the indexes that page queries need in its data database, and the benchmark reports them.
 3. Exports the site to files with `shugo export`.
 4. Changes the shop's data 21 times using SQL against `shop/shop.db`, as the shop's programs would, and runs `shugo update -since last` and `shugo export` after each change. It checks the update report against the expected evaluations and changes. It also checks that export writes exactly the pages whose HTML the report says changed.
 5. Builds and exports the site from the same shop in another directory, with no `_build/` of its own, and compares the two directories file by file.
 
-To view the site, run `node examples/catalog/shop/generate.mjs 1000` and `bin/shugo update examples/catalog`, then `bin/shugo dev examples/catalog`: development mode starts with a copy of the data of the built site. After a change in `shop/shop.db`, `bin/shugo update -dev -since last examples/catalog` brings the site of development mode up to date, and `bin/shugo update -since last examples/catalog` the built one.
+To view the site, run `node examples/catalog/shop/generate.mjs 1000` and `bin/shugo build examples/catalog`, then `bin/shugo dev examples/catalog`: development mode starts with a copy of the data of the built site. After a change in `shop/shop.db`, `bin/shugo update -dev -since last examples/catalog` brings the site of development mode up to date, and `bin/shugo update -since last examples/catalog` the built one.
 
 ## How the example works
 
@@ -46,7 +46,7 @@ Only the list of product URLs specifies columns. Each page depends on the column
 
 The stand took its data from the shop's own database through `data/`, with Bun on eight cores and an ext4 filesystem. The run included 100,000 products, 104,202 pages, and 100,009 shared blocks. All 21 changes computed what they should, and the site exported step by step matched the one built from scratch file for file.
 
-- The first `shugo update` synced 950,692 rows of seven tables in 5.6 s, then built the site in 15.9 s, including 0.8 s to create nine indexes. The first export took 5.3 s.
+- The initial sync loaded 950,692 rows from seven tables in 5.6 s. Building the site took 15.9 s, including 0.8 s to create nine indexes. The first export took 5.3 s.
 - After a change, `shugo update -since last` synced in about 0.1 s: Bun starting, the tables asking the shop's database for what changed, and the rows that differ written in one transaction. Computing the pages took what it took before the adapter.
 - Changing one price synced in 100 ms and computed one page and one card in 30 ms; the whole command took 140 ms. The HTML changed on seven pages, and the export took 8 ms.
 - Changing an unread column on 5,000 products synced the 5,000 rows in 342 ms and computed nothing.

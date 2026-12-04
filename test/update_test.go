@@ -210,9 +210,8 @@ func TestFailedUpdateChangesNothing(t *testing.T) {
 	expect(t, s.page("/products/jug"), before)
 }
 
-// A project without a data database has no data that could change: an
-// update computes nothing. Its pages change with the project, and shugo
-// update compiles and builds a project that has changed.
+// An update without a data database computes nothing. A build publishes
+// changes to the source code.
 func TestUpdateWithoutData(t *testing.T) {
 	s := newSite(t, `
 -- src/lib/names.ts --

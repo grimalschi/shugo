@@ -82,9 +82,8 @@ func walkThrough(project, shugo string) error {
 		return stdout.String(), nil
 	}
 
-	// The first build: an update, whose tables give all their rows into the
-	// data database, which does not exist yet; then the site is built.
-	built, err := run("update", "build")
+	// The first build fills the data database from the tables before compiling.
+	built, err := run("build", "build")
 	if err != nil {
 		return err
 	}

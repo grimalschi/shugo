@@ -34,8 +34,8 @@ import (
 // Filename is the file that holds the built site in its output folder.
 const Filename = "store.db"
 
-// layout names the set of tables below. A store laid out in another way is
-// emptied: it holds nothing that a build cannot make again.
+// layout names the set of tables below. A build can replace a store in an
+// older layout because it computes all the records again.
 //
 // A record of a page is HTML, a kilobyte or a few. The table of pages has
 // rowids so that a record stays on the page of the file with its row: a
@@ -114,8 +114,24 @@ func prepare(db preparer) (q queries, err error) {
 
 // Open opens the store at path and creates it if it is not there.
 func Open(path string) (*Store, error) {
+	return open(path, false)
+}
+
+// OpenExisting opens the store for an incremental update. A missing or
+// incompatible store needs a build.
+func OpenExisting(path string) (*Store, error) {
+	return open(path, true)
+}
+
+func open(path string, existing bool) (*Store, error) {
 	open := func(lock string, pragmas ...string) (*sql.DB, error) {
-		options := url.Values{"_pragma": append([]string{"busy_timeout(10000)", "journal_mode(WAL)", "synchronous(NORMAL)"}, pragmas...), "_txlock": {lock}}
+		options := url.Values{"_pragma": {"busy_timeout(10000)", "synchronous(NORMAL)"}, "_txlock": {lock}}
+		if existing {
+			options.Set("mode", "rw")
+		} else {
+			options.Add("_pragma", "journal_mode(WAL)")
+		}
+		options["_pragma"] = append(options["_pragma"], pragmas...)
 		return sql.Open("sqlite", "file:"+path+"?"+options.Encode())
 	}
 	s := &Store{}
@@ -124,7 +140,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	s.write.SetMaxOpenConns(1)
-	if err = lay(s.write); err != nil {
+	if err = lay(s.write, existing); err != nil {
 		s.write.Close()
 		return nil, fmt.Errorf("store %s: %w", path, err)
 	}
@@ -142,8 +158,8 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// lay makes the tables of the store, in place of tables laid out in another way.
-func lay(db *sql.DB) error {
+// lay verifies the store's layout and, for a build, creates or replaces it.
+func lay(db *sql.DB, existing bool) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -161,6 +177,11 @@ func lay(db *sql.DB) error {
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+	}
+	if existing {
+		return errFormat
+	}
+	if laid == 1 {
 		// Every table of the other layout goes, whatever it was.
 		rows, err := tx.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'")
 		if err != nil {

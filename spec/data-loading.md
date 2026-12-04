@@ -39,7 +39,7 @@ The function from the module in `src/lib/` can also ask the base: `query` is imp
 
 ### Data from sources: `data/`
 
-The data of a site usually lives somewhere else: in a CMS, an API, files, the database of a shop. The folder `data/`, beside `src/`, syncs it: every file of `data/` whose name ends with `.table.ts` is a table of the data database, named after the file, and reads its source. The site and the sync are two contours: `src/` is compiled, computed and served; `data/` only runs in `shugo update`, in a process of its own.
+Site data often comes from a CMS, an API, files, or a shop database. Each `*.table.ts` file in `data/` reads its source and defines a table named after the file. `shugo build` and `shugo update` run these files in a separate process from the site code in `src/`.
 
 ```ts
 // data/products.table.ts: the table products
@@ -79,31 +79,31 @@ export async function* all() {
 }
 ```
 
-`shugo update` calls the tables first, then computes the pages:
+`shugo build` calls `all()` for every table before compiling and evaluating the site. `shugo update` reuses an existing build. If the build is missing, stale, or incompatible, the command exits before syncing.
 
 ```
-shugo update                                     all() of every table; then the site
-shugo update -since last                         since() where a table has it: what changed since the last update
+shugo build                                      all() of every table, then compile and evaluate the entire site
+shugo update                                     all() of every table, then reevaluate affected content
+shugo update -since last                         changes since the remembered sync moment, where since() is supported
 shugo update -since 2026-11-23T12:00:00Z         since() from this moment, or -since 1795435200 in seconds of Unix time
 shugo update -table products,categories          only these tables, by commas or by repeating the option
 ```
 
-- Without `-since`, every table gives all its rows: new ones are added, changed ones changed, and a row it does not give is removed. With `-since`, a table that has `since()` gives only its changes; a table without it, or one never synced, gives all its rows.
-- `-since last` is the latest `updated_at` or `deleted_at` the table has given, less a minute, by the clock of the source: a row that comes again unchanged changes nothing. A moment given to `-since` goes to the tables as it is, for repairs.
+- When Shugo calls `all()`, it adds new rows, writes changed rows, and removes absent rows. With `shugo update -since`, tables that implement `since()` use the given moment or the remembered moment for `-since last`. Shugo calls `all()` for tables without `since()` or without a remembered moment when using `-since last`.
+- `-since last` uses the latest `updated_at` or `deleted_at` received in a successful sync of that table, including syncs done by `shugo build`. Shugo subtracts one minute and writes only rows that differ. An explicit moment given to `-since` goes to the tables as supplied.
 - Only the rows that differ from what the data database holds are written, in one transaction, so the journal gets exactly the changes and the update computes only what read them. A failure of a table, or a row that breaks the rules, leaves the data and the site as they were.
-- An `all()` that would remove more than ten rows and more than half of a table stops the update: a source that answered with nothing is likelier than one that lost its records. `-allow-removal` lets it.
-- A file of `data/` that is removed takes its table with it at the next update of every table.
-- `shugo build` does not call the tables: it computes the site from the database as it is.
+- If `all()` would remove more than ten rows and more than half a table, Shugo stops the sync. Pass `-allow-removal` to `build` or `update` when the removals are expected.
+- When Shugo syncs the remaining adapter tables without a `-table` filter, it drops tables whose adapter files were removed.
 - `shugo dev` keeps a site of its own in `_dev/`, with its own copy of the data, `_dev/data.db`. When it starts, a table whose code gave the rows of `_build/data.db` is copied from there, and every other table gives `all()`. A table whose code changes gives `all()` again. Otherwise `shugo update -dev`, or `POST /_shugo/update` at its address, has it take the data again, with the options of `shugo update`. `shugo status` tells how that site stands. [Data of development mode](cli.md#data-of-development-mode)
-- When to update is decided outside Shugo: cron, CI, a receiver of webhooks or a person runs `shugo update`, or `shugo update -dev` for development mode. An update that starts while another runs waits for it.
+- Callers schedule `shugo update`, for example through cron, CI, or a webhook receiver, and `shugo update -dev` for development mode. Builds and updates for the same project run one at a time.
 
-The tables write into `_build/data.db`, the data database of the project, Shugo's own as the store is: only `shugo update` writes it, and when it is lost, the next update fills it again from the sources. Development mode writes its own copy, `_dev/data.db`. A project whose database another program writes names it in `shugo.json`, `{ "database": "site.db" }`: its changes reach the pages through the journal the same way, and tables of `data/` may write into it too, as long as the program leaves their tables to `shugo update`. How the update syncs is in [Data adapter](../docs/data-adapter.md).
+The tables write into `_build/data.db`. If the database is lost, the next sync fills it again from the sources. Development mode writes its own copy, `_dev/data.db`. A project whose database another program writes names it in `shugo.json`, for example with `{ "database": "site.db" }`. Its changes reach the pages through the journal the same way. Shugo can sync tables in that database if the other program leaves those tables to Shugo. See [Data adapter](../docs/data-adapter.md).
 
 ### Data from other locations
 
 What was read from outside the database -- a file at the time of computing, a network, a value that the module stored between pages -- does not track changes: `shugo update` will not notice them. `shugo build` will compute and reread them, and `shugo update -check` will name the pages that depend on them.
 
-The file can be imported: `import posts from "../../data/posts.json"`. Then it becomes part of the compiled code, and after changing it, the project is compiled again. `shugo update` does it himself. A table of `data/` that reads the file is the better way for data: then a change of it computes only what read the changed rows.
+An import such as `import posts from "../../data/posts.json"` makes the file a build input. Changing it makes `shugo update` report that the site needs a rebuild. If a table in `data/` reads the file, Shugo can track which pages read the changed rows and update them incrementally.
 
 ### Without waiting
 

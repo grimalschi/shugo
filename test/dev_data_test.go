@@ -141,8 +141,8 @@ func TestDevelopmentModeKeepsASiteOfItsOwn(t *testing.T) {
 	}
 
 	// The built site takes its data, and then the code of one table changes.
-	if out, errs, code := shugo(t, "update", s.root); code != 0 {
-		t.Fatalf("update: %d\n%s\n%s", code, out, errs)
+	if out, errs, code := shugo(t, "build", s.root); code != 0 {
+		t.Fatalf("build: %d\n%s\n%s", code, out, errs)
 	}
 	called.take(t)
 	s.write(`

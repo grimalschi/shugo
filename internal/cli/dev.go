@@ -23,8 +23,8 @@ import (
 )
 
 // dev keeps a site of its own in project.Dev, shows it, and brings it up to
-// date whenever a file of the project changes: a change of the project
-// compiles it again and computes every page, a change of the data computes
+// date whenever a file of the project changes. A change of the project
+// compiles it again and computes every page. A change of the data computes
 // only what read the rows that changed. Pages open in a browser reload
 // themselves. The data of the tables of data/ is a copy of its own: taken
 // when development mode starts, again for a table whose code changes, and

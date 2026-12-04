@@ -86,8 +86,7 @@ func writeSource(s *site, items []map[string]any, deleted []map[string]any) {
 	s.write("-- data/items.json --\n" + string(text))
 }
 
-// syncReport reads the report of an update with -json, with what the tables
-// of data/ gave.
+// syncReport reads a JSON report with what the tables of data/ gave.
 func syncReport(t *testing.T, out string) (*evaluate.Report, *adapter.Report) {
 	t.Helper()
 	var report struct {
@@ -113,14 +112,14 @@ func TestAdapter(t *testing.T) {
 		}
 	}
 
-	// The first update calls all() of every table and builds the site.
-	out, errs, status := shugo(t, "update", "-json", s.root)
+	// A build calls all() of every table before computing the site.
+	out, errs, status := shugo(t, "build", "-json", s.root)
 	if status != 0 {
-		t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
 	}
 	report, synced := syncReport(t, out)
 	if report.Pages.Added != 4 || len(synced.Tables) != 2 || synced.Tables[0].Called != "all()" || synced.Tables[0].Added != 3 || synced.Tables[1].Added != 1 {
-		t.Fatalf("first update: %+v %+v", report.Pages, synced)
+		t.Fatalf("first build: %+v %+v", report.Pages, synced)
 	}
 	export()
 	if html := s.read("_build/dist/index.html"); !strings.Contains(html, "Corner shop") || !strings.Contains(html, "<li>Cheese</li>") {
@@ -191,22 +190,32 @@ func TestAdapter(t *testing.T) {
 		t.Errorf("-since in seconds: %+v", synced.Tables[0])
 	}
 
-	// build and dev do not touch the sources: build computes from the database.
-	writeSource(s, []map[string]any{item("a", "Avocado", 3, "2026-11-23T10:00:00.000Z")}, nil)
-	if _, errs, status := shugo(t, "build", s.root); status != 0 || strings.Contains(errs, "data from") {
-		t.Errorf("build: %d %s", status, errs)
+	// Building again calls all() on every table, including when the source
+	// changes a row without advancing its updated_at.
+	writeSource(s, []map[string]any{item("a", "Avocado", 3, "2026-11-20T10:00:00.000Z")}, nil)
+	out, errs, status = shugo(t, "build", "-json", s.root)
+	if status != 0 {
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+	}
+	_, synced = syncReport(t, out)
+	if synced == nil || len(synced.Tables) != 2 || synced.Tables[0].Called != "all()" || synced.Tables[0].Changed != 1 || synced.Tables[1].Called != "all()" {
+		t.Errorf("sync on a later build: %+v", synced)
 	}
 	export()
-	if html := s.read("_build/dist/items/a.html"); html != "<p>Apple: 3</p>" {
-		t.Errorf("build read the source: %s", html)
+	if html := s.read("_build/dist/items/a.html"); html != "<p>Avocado: 3</p>" {
+		t.Errorf("the page after a build: %s", html)
 	}
 
-	// A file gone takes its table with it, at an update of every table.
+	// Removing a table and changing a page together takes an explicit build
+	// to drop the table and publish the changed page.
 	if err := os.Remove(filepath.Join(s.root, "data", "shop", "settings.table.ts")); err != nil {
 		t.Fatal(err)
 	}
 	s.write("-- src/pages/index.svelte --\n<h1>Shop</h1>")
-	if _, errs, status := shugo(t, "update", s.root); status != 0 || !strings.Contains(errs, "settings: its file is gone, and so is the table") {
+	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+		t.Fatalf("update after a page change: %d\n%s\n%s", status, out, errs)
+	}
+	if _, errs, status := shugo(t, "build", s.root); status != 0 || !strings.Contains(errs, "settings: its file is gone, and so is the table") {
 		t.Errorf("a file gone: %d %s", status, errs)
 	}
 	// Shugo keeps the data database of a project with tables in _build/.
@@ -221,9 +230,98 @@ func TestAdapter(t *testing.T) {
 	}
 }
 
+func TestUpdateRejectsUnusableBuildBeforeSync(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*site)
+	}{
+		{"incompatible compiler revision", func(s *site) {
+			var manifest map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(s.read("_build/sources.json")), &manifest); err != nil {
+				s.t.Fatal(err)
+			}
+			manifest["revision"] = json.RawMessage(`-1`)
+			contents, err := json.Marshal(manifest)
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			s.write("-- _build/sources.json --\n" + string(contents))
+		}},
+		{"missing compiler manifest", func(s *site) {
+			s.remove("_build/sources.json")
+		}},
+		{"incompatible store layout", func(s *site) {
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "store.db"))
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec("UPDATE meta SET value = 'obsolete' WHERE name = 'layout'"); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+		{"store from another build", func(s *site) {
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "store.db"))
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec("UPDATE meta SET value = 'another build' WHERE name = 'build'"); err != nil {
+				s.t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := newSite(t, adapterProject)
+			s.store.Close()
+			if out, errs, status := shugo(t, "build", s.root); status != 0 {
+				t.Fatalf("first build: %d\n%s\n%s", status, out, errs)
+			}
+			test.change(s)
+			s.write(`-- data/shop/settings.table.ts --
+export function all() {
+  return [{ id: 1, name: "New shop", open: true }]
+}`)
+			if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+				t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+			}
+			published, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "store.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer published.Close()
+			var pages int
+			if err := published.QueryRow("SELECT count(*) FROM page").Scan(&pages); err != nil || pages != 4 {
+				t.Fatalf("pages after a refused update: %d %v", pages, err)
+			}
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "data.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var name string
+			if err := db.QueryRow("SELECT name FROM settings WHERE id = 1").Scan(&name); err != nil || name != "Corner shop" {
+				t.Fatalf("settings after a refused update: %q %v", name, err)
+			}
+			if out, errs, status := shugo(t, "build", s.root); status != 0 {
+				t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+			}
+			if out, errs, status := shugo(t, "export", s.root); status != 0 {
+				t.Fatalf("export: %d\n%s\n%s", status, out, errs)
+			}
+			if html := s.read("_build/dist/index.html"); !strings.Contains(html, "<h1>New shop</h1>") {
+				t.Errorf("index after the build: %s", html)
+			}
+		})
+	}
+}
+
 func TestAdapterMistakes(t *testing.T) {
 	s := newSite(t, adapterProject)
 	s.store.Close()
+	if out, errs, status := shugo(t, "build", s.root); status != 0 {
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+	}
 	mistake := func(want string, arguments ...string) {
 		t.Helper()
 		out, errs, status := shugo(t, append([]string{"update"}, append(arguments, s.root)...)...)
@@ -260,14 +358,18 @@ func TestAdapterMistakes(t *testing.T) {
 	for i := range 30 {
 		many = append(many, map[string]any{"id": fmt.Sprintf("i%d", i), "title": "Item", "price": i, "updated_at": "2026-11-20T10:00:00.000Z"})
 	}
-	writeSource(s, many, nil)
-	if out, errs, status := shugo(t, "update", s.root); status != 0 {
-		t.Fatalf("update: %s %s", out, errs)
-	}
-	writeSource(s, many[:2], nil)
-	mistake("all() of the table items would remove 28 of its 30 rows")
-	if out, errs, status := shugo(t, "update", "-allow-removal", s.root); status != 0 {
-		t.Errorf("-allow-removal: %s %s", out, errs)
+	for _, command := range []string{"update", "build"} {
+		writeSource(s, many, nil)
+		if out, errs, status := shugo(t, "update", s.root); status != 0 {
+			t.Fatalf("update: %s %s", out, errs)
+		}
+		writeSource(s, many[:2], nil)
+		if out, errs, status := shugo(t, command, s.root); status != 1 || !strings.Contains(errs, "all() of the table items would remove 28 of its 30 rows") {
+			t.Errorf("%s: %d\n%s\n%s", command, status, out, errs)
+		}
+		if out, errs, status := shugo(t, command, "-allow-removal", s.root); status != 0 {
+			t.Errorf("%s -allow-removal: %d\n%s\n%s", command, status, out, errs)
+		}
 	}
 
 	// The setting that named the database is called database now.
@@ -280,6 +382,9 @@ func TestAdapterMistakes(t *testing.T) {
 	// Without data/, -since and -table have nothing to choose.
 	plain := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
 	plain.store.Close()
+	if out, errs, status := shugo(t, "build", plain.root); status != 0 {
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+	}
 	if _, errs, status := shugo(t, "update", "-since", "last", plain.root); status == 0 || !strings.Contains(errs, "the project has none") {
 		t.Errorf("-since without data/: %d %s", status, errs)
 	}
@@ -289,7 +394,7 @@ func TestAdapterMistakes(t *testing.T) {
 func TestUpdateWaitsForAnother(t *testing.T) {
 	s := newSite(t, "-- src/pages/index.svelte --\n<p>hi</p>")
 	s.store.Close()
-	if _, errs, status := shugo(t, "update", s.root); status != 0 {
+	if _, errs, status := shugo(t, "build", s.root); status != 0 {
 		t.Fatal(errs)
 	}
 	// The lock is held as a running update holds it.
@@ -394,13 +499,13 @@ func TestAdapterStreams(t *testing.T) {
 				return s.read("_build/dist/index.html")
 			}
 
-			out, errs, status := shugo(t, "update", "-json", s.root)
+			out, errs, status := shugo(t, "build", "-json", s.root)
 			if status != 0 {
-				t.Fatalf("update: %d\n%s\n%s", status, out, errs)
+				t.Fatalf("build: %d\n%s\n%s", status, out, errs)
 			}
 			_, synced := syncReport(t, out)
 			if stream, walk, later := table(synced, "stream"), table(synced, "walk"), table(synced, "later"); stream.Rows != 6 || stream.Added != 6 || walk.Added != 2 || later.Added != 1 {
-				t.Errorf("first update: %+v", synced.Tables)
+				t.Errorf("first build: %+v", synced.Tables)
 			}
 			html := index()
 			for _, want := range []string{"<li>Row 0</li>", "<li>Row 4</li>", "<li>Row 5, late</li>", "<p>2 Later</p>"} {

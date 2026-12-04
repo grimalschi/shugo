@@ -35,12 +35,10 @@ import (
 
 const usage = `shugo builds a static site and shows it.
 
-  shugo build  [folder]   compile the project and compute every page
-  shugo update [folder]   bring the site up to date: first the tables of data/,
-                          its *.table.ts files, give their rows; then only what
-                          read a changed row is computed, and after a change of
-                          the project, it is compiled again and every page is
-                          computed
+  shugo build  [folder]   sync all tables of data/, compile the project, and
+                          compute every page
+  shugo update [folder]   sync the tables of data/ and compute the readers of
+                          changed data using an existing, compatible build
   shugo serve  [folder]   show the site, building every page on request
   shugo serve  -config FILE
                           show multiple built sites on one HTTP listener
@@ -63,12 +61,12 @@ The folder is the project; without it, the current one. Options:
   -check         with update: compute every page, whatever has changed, and
                  tell which pages came out different although no row of the
                  data database that they read has changed
-  -since WHEN    with update: the tables of data/ that have since() give
+  -since WHEN    with update: tables that have since() give
                  only what changed: since the last update with "last", or
                  since a moment, 2026-11-23T12:00:00Z or seconds of Unix time
-  -table NAMES   with update: only these tables of data/, by commas or
-                 by repeating the option
-  -allow-removal with update: let all() of a table remove most of its rows
+  -table NAMES   with update: choose tables by name, separated
+                 by commas or by repeating the option
+  -allow-removal with build or update: allow a table to lose most rows
   -dev           with update: have the dev that runs for the project take the
                  data again and compute what it reaches in its site; the
                  same as POST /_shugo/update at the address of dev
@@ -88,7 +86,7 @@ const Store = store.Filename
 
 // options are the options every command takes.
 var options = map[string][]string{
-	"build":  {"json", "runtime"},
+	"build":  {"json", "runtime", "allow-removal"},
 	"update": {"json", "check", "runtime", "since", "table", "allow-removal", "dev"},
 	"serve":  {"addr", "config", "sandbox"},
 	"export": {"json", "out"},
@@ -162,10 +160,11 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 	// An option the command does not use is a mistake, not a wish to ignore.
+	allowed := options[arguments[0]]
 	var stray []string
 	var hasConfig bool
 	flags.Visit(func(f *flag.Flag) {
-		if !slices.Contains(options[arguments[0]], f.Name) {
+		if !slices.Contains(allowed, f.Name) {
 			stray = append(stray, "-"+f.Name)
 		}
 		if f.Name == "pages" {
@@ -228,7 +227,7 @@ type command struct {
 	// quiet keeps the warnings of an update from being printed: status
 	// tells them in its answer.
 	quiet bool
-	// What update syncs of data/, and what came of it.
+	// Options and report for syncing data/.
 	since        string
 	tables       tableList
 	allowRemoval bool
@@ -268,8 +267,16 @@ func (c *command) open() (*store.Store, error) {
 	return store.Open(c.project.Out(Store))
 }
 
-// build compiles the project and computes every page.
+// build syncs all adapter tables, compiles the project, and computes every page.
 func (c *command) build() error {
+	unlock, err := c.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := c.sync(); err != nil {
+		return err
+	}
 	st, err := c.open()
 	if err != nil {
 		return err
@@ -323,10 +330,7 @@ func (c *command) warn(warnings compile.Errors) {
 	}
 }
 
-// update brings the site up to date. The tables of data/ give their
-// rows first; then the pages of a compiled project are computed again where
-// the data has changed. If the project itself has changed since it was
-// compiled, it is compiled again first.
+// update requires a current build before asking the adapters for data.
 func (c *command) update() error {
 	if c.toDev {
 		return c.updateDev()
@@ -336,19 +340,33 @@ func (c *command) update() error {
 		return err
 	}
 	defer unlock()
-	if err := c.sync(); err != nil {
+	switch err := compile.Check(c.project); err {
+	case nil:
+	case compile.ErrUncompiled, compile.ErrIncompatible, compile.ErrOutdated:
+		return buildRequired(err)
+	default:
 		return err
 	}
-	st, err := c.open()
+	compiled, err := compile.Load(c.project)
+	if err != nil {
+		return buildRequired(err)
+	}
+	st, err := c.openUpdate(compiled.ID)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	_, report, err := c.renew(st)
+	if err := c.sync(); err != nil {
+		return err
+	}
+	report, err := c.compute(st, compiled, true)
+	if errors.Is(err, evaluate.ErrBuildMismatch) {
+		return buildRequired(err)
+	}
 	if err != nil {
 		return err
 	}
-	if err := c.print(report, func() string { return summary(verb(report), report) }); err != nil {
+	if err := c.print(report, func() string { return summary("updated", report) }); err != nil {
 		return err
 	}
 	if len(report.Unseen) > 0 {
@@ -361,7 +379,31 @@ func (c *command) update() error {
 	return nil
 }
 
-// lock holds the project for one update: an update that starts while
+// openUpdate checks that the stored records belong to the loaded build.
+func (c *command) openUpdate(buildID string) (*store.Store, error) {
+	st, err := store.OpenExisting(c.project.Out(Store))
+	if err != nil {
+		return nil, buildRequired(err)
+	}
+	err = st.View(func(view *store.View) error {
+		kept, err := view.BuildID()
+		if err == nil && kept != buildID {
+			return evaluate.ErrBuildMismatch
+		}
+		return err
+	})
+	if err != nil {
+		st.Close()
+		return nil, buildRequired(err)
+	}
+	return st, nil
+}
+
+func buildRequired(err error) error {
+	return fmt.Errorf("%w. Run `shugo build` for this project", err)
+}
+
+// lock holds the project for one build or update: a command that starts while
 // another runs waits for it to end. SQLite keeps the lock, on a file of its
 // own in _build/, so it is the same on every system, and it goes away with
 // the process that holds it, however that ends.
@@ -444,9 +486,8 @@ func (c *command) tell(report *adapter.Report) {
 	}
 }
 
-// renew brings the site up to date as update does, and returns the
-// compiled project once compiling or loading it succeeds, even if
-// computing fails.
+// renew brings the site up to date for dev and status, rebuilding if needed.
+// It returns the compiled project even if computing fails.
 func (c *command) renew(st *store.Store) (*compile.Result, *evaluate.Report, error) {
 	if changed, err := compile.Changed(c.project); err != nil {
 		return nil, nil, err
@@ -458,12 +499,16 @@ func (c *command) renew(st *store.Store) (*compile.Result, *evaluate.Report, err
 	if err != nil {
 		return nil, nil, err
 	}
-	report, err := evaluate.Run(c.project, compiled, st, evaluate.Options{Log: c.stderr, Check: c.check})
-	if err != nil {
-		return compiled, nil, err
+	report, err := c.compute(st, compiled, false)
+	return compiled, report, err
+}
+
+func (c *command) compute(st *store.Store, compiled *compile.Result, requireBuild bool) (*evaluate.Report, error) {
+	report, err := evaluate.Run(c.project, compiled, st, evaluate.Options{Log: c.stderr, Check: c.check, RequireBuild: requireBuild})
+	if err == nil {
+		c.warn(report.Warnings)
 	}
-	c.warn(report.Warnings)
-	return compiled, report, nil
+	return report, err
 }
 
 // print writes a report: as JSON for programs, in words for people.
