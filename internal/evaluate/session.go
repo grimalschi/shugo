@@ -341,7 +341,7 @@ func start(p *project.Project, log io.Writer, search *searchPreparation) (*sessi
 		answersIn.Close()
 		return nil, err
 	}
-	command := exec.Command(p.Runtime(), p.Path(project.Output, compile.Bundle))
+	command := exec.Command(p.Runtime(), p.Out(compile.Bundle))
 	command.Dir = p.Root
 	command.Stdout, command.Stderr = log, log
 	// Requests and answers go through pipes of their own, so that whatever

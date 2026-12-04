@@ -44,10 +44,13 @@ const usage = `shugo builds a static site and shows it.
                           show multiple built sites on one HTTP listener
   shugo export [folder]   write the site as files for any web server; after the
                           first time, only what has changed since
-  shugo dev    [folder]   update, show, and update again whenever a file changes
-  shugo status [folder]   bring the site up to date and tell what stops it, if
-                          anything, and what is worth knowing, each at its
-                          place in a file; while dev runs, dev answers
+  shugo dev    [folder]   update, show, and update again whenever a file changes:
+                          a site of its own in _dev/, with its own copy of the
+                          data of data/, which it takes when it starts and
+                          when update -dev asks it to; _build/ stays as it is
+  shugo status [folder]   bring the site of dev up to date and tell what stops
+                          it, if anything, and what is worth knowing, each at
+                          its place in a file; while dev runs, dev answers
   shugo check  [folder]   check the types of the project and the props of its
                           components, with svelte-check and TypeScript
 
@@ -63,6 +66,9 @@ The folder is the project; without it, the current one. Options:
                  since a moment, 2026-11-23T12:00:00Z or seconds of Unix time
   -table NAMES   with update: choose tables by name, separated
                  by commas or by repeating the option
+  -dev           with update: have the dev that runs for the project take the
+                 data again and compute what it reaches in its site; the
+                 same as POST /_shugo/update at the address of dev
   -pages TEXT    with status: list the pages whose address contains TEXT as
                  well, with the file of every route, how many pages it has
                  and the first 100 of them; -pages / lists every page
@@ -80,7 +86,7 @@ const Store = store.Filename
 // options are the options every command takes.
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
-	"update": {"json", "check", "runtime", "since", "table"},
+	"update": {"json", "check", "runtime", "since", "table", "dev"},
 	"serve":  {"addr", "config", "sandbox"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
@@ -122,6 +128,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	pages := flags.String("pages", "", "")
 	flags.StringVar(&c.since, "since", "", "")
 	flags.Var(&c.tables, "table", "")
+	flags.BoolVar(&c.toDev, "dev", false, "")
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	// The folder may stand before or after the options.
 	var rest []string
@@ -188,6 +195,11 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		if c.runtime != "" {
 			c.project.Config.Runtime = c.runtime
 		}
+		if command := arguments[0]; command == "dev" || command == "status" || command == "update" && c.toDev {
+			// Development mode keeps a site of its own, and status and
+			// update -dev are about that one.
+			c.project.Space = project.Dev
+		}
 		err = run()
 	}
 	if err != nil {
@@ -217,6 +229,8 @@ type command struct {
 	since  string
 	tables tableList
 	synced *adapter.Report
+	// toDev has update ask development mode to take the data: see updateDev.
+	toDev bool
 }
 
 // plural writes a count with its noun.
@@ -244,10 +258,10 @@ func (l *tableList) Set(value string) error {
 
 // open opens the store of the project.
 func (c *command) open() (*store.Store, error) {
-	if err := os.MkdirAll(c.project.Path(project.Output), 0o755); err != nil {
+	if err := os.MkdirAll(c.project.Out(), 0o755); err != nil {
 		return nil, err
 	}
-	return store.Open(c.project.Path(project.Output, Store))
+	return store.Open(c.project.Out(Store))
 }
 
 // build syncs all adapter tables, compiles the project, and computes every page.
@@ -315,6 +329,9 @@ func (c *command) warn(warnings compile.Errors) {
 
 // update requires a current build before asking the adapters for data.
 func (c *command) update() error {
+	if c.toDev {
+		return c.updateDev()
+	}
 	unlock, err := c.lock()
 	if err != nil {
 		return err
@@ -361,7 +378,7 @@ func (c *command) update() error {
 
 // openUpdate checks that the stored records belong to the loaded build.
 func (c *command) openUpdate(buildID string) (*store.Store, error) {
-	st, err := store.OpenExisting(c.project.Path(project.Output, Store))
+	st, err := store.OpenExisting(c.project.Out(Store))
 	if err != nil {
 		return nil, buildRequired(err)
 	}
@@ -388,10 +405,10 @@ func buildRequired(err error) error {
 // own in _build/, so it is the same on every system, and it goes away with
 // the process that holds it, however that ends.
 func (c *command) lock() (func(), error) {
-	if err := os.MkdirAll(c.project.Path(project.Output), 0o755); err != nil {
+	if err := os.MkdirAll(c.project.Out(), 0o755); err != nil {
 		return nil, err
 	}
-	path := c.project.Path(project.Output, "update.lock")
+	path := c.project.Out("update.lock")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(0)")
 	if err != nil {
 		return nil, err
@@ -437,7 +454,19 @@ func (c *command) sync() error {
 		return err
 	}
 	c.synced = report
+	c.tell(report)
+	return nil
+}
+
+// tell tells what the tables of data/ gave, if anything was taken.
+func (c *command) tell(report *adapter.Report) {
+	if report == nil {
+		return
+	}
 	fmt.Fprintf(c.stderr, "data from %s/ in %.0f ms\n", adapter.Folder, report.Time)
+	for _, name := range report.Copied {
+		fmt.Fprintf(c.stderr, "  %s: copied from %s/%s, which the same code gave\n", name, project.Output, project.DataFile)
+	}
 	for _, t := range report.Tables {
 		got := plural(t.Rows, "row")
 		if t.Deleted > 0 {
@@ -452,7 +481,6 @@ func (c *command) sync() error {
 	for _, name := range report.Dropped {
 		fmt.Fprintf(c.stderr, "  %s: its file is gone, and so is the table\n", name)
 	}
-	return nil
 }
 
 // renew brings the site up to date for dev and status, rebuilding if needed.
@@ -602,7 +630,8 @@ func (c *command) serveConfigured() error {
 // equip gives a server the files and the searches of the project, and
 // returns what lets them go.
 func (c *command) equip(s *server.Server) func() {
-	s.Search = server.NewSearch(c.project.Path(project.Output))
+	s.Search = server.NewSearch(c.project.Out())
+	s.Space = c.project.Space
 	s.Root = c.project.Root
 	s.Failed = func(err error) { fmt.Fprintln(c.stderr, "error:", err) }
 	return func() { s.Search.Close() }
@@ -627,10 +656,10 @@ func (c *command) export() error {
 	defer st.Close()
 	out := c.out
 	if out == "" {
-		out = c.project.Path(project.Output, "dist")
+		out = c.project.Out("dist")
 	}
 	started := time.Now()
-	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Path(project.Output, compile.Assets), out)
+	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Out(compile.Assets), out)
 	if err != nil {
 		return err
 	}

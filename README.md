@@ -40,14 +40,14 @@ Install Go 1.27 and Bun or Node 24. Run `bun install` from the repository root t
 ```sh
 bun install
 go build -o bin/shugo ./cmd/shugo
-bin/shugo dev examples/basic          # http://localhost:4321
+bin/shugo dev examples/basic          # http://localhost:4321, a site of its own in _dev/
 ```
 
 ```sh
 bin/shugo build examples/basic        # compile and evaluate all pages
 bin/shugo serve examples/basic        # serve the site
 bin/shugo export examples/basic       # write files to examples/basic/_build/dist
-bin/shugo status examples/basic       # report errors and warnings; -pages / lists every page
+bin/shugo status examples/basic       # report errors and warnings of the site of dev; -pages / lists every page
 ```
 
 For a site with adapter tables, use `build` for the first build or after changing the site code. Use `update` after changing the data source to refresh an existing build.
@@ -57,6 +57,8 @@ bin/shugo build examples/search       # fetch all adapter rows and build the sit
 # Change examples/search/data/products.json, then run the update.
 bin/shugo update examples/search
 ```
+
+`shugo dev` keeps a site of its own in `_dev/`, with its own copy of the data. It takes the data when it starts, copying what `_build/data.db` holds for tables whose code is the same, and again for a table whose file in `data/` changes. For a source outside the project, `bin/shugo update -dev examples/search` has a running `dev` take the data again.
 
 Once the npm packages are published, a site project can run `bun add shugo` and then `bunx shugo build`. The package includes types for the `shugo` module. The project's `tsconfig.json` can be as short as `{ "extends": "shugo/tsconfig.json" }`. Build the packages with `go run npm/make.go -version 0.1.0`. The [command-line reference](spec/cli.md) covers the package layout and installation.
 

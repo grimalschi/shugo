@@ -11,7 +11,9 @@
 package adapter
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,9 +35,6 @@ import (
 
 // Folder holds the tables of a project, a file for each.
 const Folder = project.Tables
-
-// output is where an update keeps what it bundles of data/.
-var output = filepath.Join(project.Output, "data")
 
 //go:embed run.js
 var runner string
@@ -111,6 +110,9 @@ type Options struct {
 	Since string
 	// Tables are the tables to sync; all of them when there are none.
 	Tables []string
+	// DropGone drops the tables whose files are gone even when Tables
+	// chooses some, as development mode does after an edit of data/.
+	DropGone bool
 	// Log takes what the code of the tables prints.
 	Log io.Writer
 }
@@ -120,7 +122,11 @@ type Report struct {
 	Tables []TableReport `json:"tables"`
 	// Dropped are the tables whose files are gone, and that went with them.
 	Dropped []string `json:"dropped,omitempty"`
-	Time    float64  `json:"time"` // milliseconds
+	// Copied are the tables that came as they were from the data of the
+	// built site, which their code gave: development mode takes them so
+	// rather than call them.
+	Copied []string `json:"copied,omitempty"`
+	Time   float64  `json:"time"` // milliseconds
 }
 
 // TableReport tells what came of one table.
@@ -210,11 +216,15 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 		}
 	}
 
-	dir := p.Path(output)
+	dir := work(p)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	modules, err := bundle(p, chosen, dir)
+	if err != nil {
+		return nil, err
+	}
+	codes, err := codesOf(modules)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +241,7 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 	if err := os.MkdirAll(filepath.Dir(database), 0o755); err != nil {
 		return nil, err
 	}
-	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0)
+	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0 || options.DropGone, codes)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +255,46 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 	}
 	report.Time = float64(time.Since(started).Microseconds()) / 1000
 	return report, nil
+}
+
+// Codes returns the code of every table of data/ by its name: a hash of the
+// module the table is bundled into, with the files of data/ it imports and
+// reads. A table whose code is what gave its rows needs no call to give
+// them again.
+func Codes(p *project.Project) (map[string]string, error) {
+	tables, err := Tables(p)
+	if err != nil || len(tables) == 0 {
+		return map[string]string{}, err
+	}
+	dir := work(p)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	modules, err := bundle(p, tables, dir)
+	if err != nil {
+		return nil, err
+	}
+	return codesOf(modules)
+}
+
+// codesOf hashes the bundled modules of the tables.
+func codesOf(modules map[string]string) (map[string]string, error) {
+	codes := map[string]string{}
+	for name, module := range modules {
+		content, err := os.ReadFile(module)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(content)
+		codes[name] = hex.EncodeToString(sum[:])
+	}
+	return codes, nil
+}
+
+// work is where a sync keeps what it bundles of data/: in the folder Shugo
+// writes into.
+func work(p *project.Project) string {
+	return p.Out("data")
 }
 
 // bundle builds every chosen file of data/, with what it imports from

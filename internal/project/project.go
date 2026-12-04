@@ -21,10 +21,12 @@ const (
 	Document = "src/document.html" // the document every page stands in
 	Public   = "public"            // files that go to the site as they are
 	Tables   = "data"              // the tables of the data database, *.table.ts, with their code and files, beside the site
-	Output   = "_build"            // everything the framework writes
-	// Database is where the data database of a project with tables lies,
-	// unless shugo.json names another: Shugo's own, as the store is.
-	Database = "_build/data.db"
+	Output   = "_build"            // what the framework writes for the site that is built, served and exported
+	Dev      = "_dev"              // what development mode writes: a site of its own, beside the one that is built
+	// DataFile is the data database of a project with tables, in the folder
+	// Shugo writes into, unless shugo.json names another: Shugo's own, as
+	// the store is.
+	DataFile = "data.db"
 )
 
 // What the files of a project end with.
@@ -113,8 +115,9 @@ type Config struct {
 	Redirects map[string]string `json:"redirects"`
 	// Database is the SQLite database the pages read through query from
 	// shugo when the project names an external database such as "site.db". A
-	// project with tables in data/ needs none: Shugo keeps it in _build/.
-	// An update computes only what a change in it reaches.
+	// project with tables in data/ needs none: Shugo keeps it in _build/,
+	// and development mode a copy of its own in _dev/. An update computes
+	// only what a change in it reaches.
 	Database string `json:"database"`
 	// Data is what Database was called before 23 November 2026.
 	Data string `json:"data"`
@@ -124,6 +127,11 @@ type Config struct {
 type Project struct {
 	Root   string // an absolute path
 	Config Config
+	// Space is the folder of the project that Shugo writes into: Output,
+	// where the site is built for serve and export, unless it is Dev, where
+	// development mode keeps a site of its own with its own copy of the
+	// data. The two never touch each other's files.
+	Space string
 }
 
 // Open reads the settings of the project in dir.
@@ -148,7 +156,7 @@ func Open(dir string) (*Project, error) {
 		return nil, fmt.Errorf("%s: %w", Settings, err)
 	}
 	if p.Config.Data != "" {
-		return nil, fmt.Errorf("%s: \"data\" is called \"database\" now: { \"database\": %q }. A project whose tables lie in %s/ needs neither: Shugo keeps their database in %s", Settings, p.Config.Data, Tables, Database)
+		return nil, fmt.Errorf("%s: \"data\" is called \"database\" now: { \"database\": %q }. A project whose tables lie in %s/ needs neither: Shugo keeps their database in %s/%s", Settings, p.Config.Data, Tables, Output, DataFile)
 	}
 	return p, nil
 }
@@ -168,15 +176,25 @@ func (p *Project) Path(parts ...string) string {
 	return filepath.Join(append([]string{p.Root}, parts...)...)
 }
 
+// Out returns the absolute path of a file of the folder Shugo writes into,
+// Space: Output unless it says otherwise.
+func (p *Project) Out(parts ...string) string {
+	space := p.Space
+	if space == "" {
+		space = Output
+	}
+	return p.Path(append([]string{space}, parts...)...)
+}
+
 // Data returns the path of the data database of the project: the one
-// shugo.json names, or Shugo's own for a project with tables in data/, or
-// nothing if it has none.
+// shugo.json names, or Shugo's own for a project with tables in data/, in
+// the folder Shugo writes into, or nothing if it has none.
 func (p *Project) Data() string {
 	if p.Config.Database != "" {
 		return p.Path(filepath.FromSlash(p.Config.Database))
 	}
 	if p.HasTables() {
-		return p.Path(filepath.FromSlash(Database))
+		return p.Out(DataFile)
 	}
 	return ""
 }

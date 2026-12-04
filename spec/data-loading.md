@@ -93,10 +93,10 @@ shugo update -table products,categories          only these tables, by commas or
 - `-since last` uses the latest `updated_at` or `deleted_at` received in a successful sync of that table, including syncs done by `shugo build`. Shugo subtracts one minute and writes only rows that differ. An explicit moment given to `-since` goes to the tables as supplied.
 - Only the rows that differ from what the data database holds are written, in one transaction, so the journal gets exactly the changes and the update computes only what read them. A failure of a table, or a row that breaks the rules, leaves the data and the site as they were. So a table whose source fails, or answers with part of its records, throws instead of returning fewer rows.
 - When Shugo syncs the remaining adapter tables without a `-table` filter, it drops tables whose adapter files were removed.
-- `shugo dev` and `shugo status` use the existing database and detect changes to it.
-- Callers schedule `shugo update`, for example through cron, CI, or a webhook receiver. Builds and updates for the same project run one at a time.
+- `shugo dev` keeps a site of its own in `_dev/`, with its own copy of the data, `_dev/data.db`. When it starts, a table whose code gave the rows of `_build/data.db` is copied from there, and every other table gives `all()`. A table whose code changes gives `all()` again. Otherwise `shugo update -dev`, or `POST /_shugo/update` at its address, has it take the data again, with the options of `shugo update`. `shugo status` tells how that site stands. [Data of development mode](cli.md#data-of-development-mode)
+- Callers schedule `shugo update`, for example through cron, CI, or a webhook receiver, and `shugo update -dev` for development mode. Builds and updates for the same project run one at a time.
 
-The tables write into `_build/data.db`. If the database is lost, the next sync fills it again from the sources. A project whose database another program writes names it in `shugo.json`, for example with `{ "database": "site.db" }`. Its changes reach the pages through the journal the same way. Shugo can sync tables in that database if the other program leaves those tables to Shugo. See [Data adapter](../docs/data-adapter.md).
+The tables write into `_build/data.db`. If the database is lost, the next sync fills it again from the sources. Development mode writes its own copy, `_dev/data.db`. A project whose database another program writes names it in `shugo.json`, for example with `{ "database": "site.db" }`. Its changes reach the pages through the journal the same way. Shugo can sync tables in that database if the other program leaves those tables to Shugo. See [Data adapter](../docs/data-adapter.md).
 
 ### Data from other locations
 

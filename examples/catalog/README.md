@@ -21,7 +21,7 @@ The benchmark runs the following steps.
 4. Changes the shop's data 21 times using SQL against `shop/shop.db`, as the shop's programs would, and runs `shugo update -since last` and `shugo export` after each change. It checks the update report against the expected evaluations and changes. It also checks that export writes exactly the pages whose HTML the report says changed.
 5. Builds and exports the site from the same shop in another directory, with no `_build/` of its own, and compares the two directories file by file.
 
-To view the site, run `node examples/catalog/shop/generate.mjs 1000` and `bin/shugo build examples/catalog`, then `bin/shugo dev examples/catalog`. After a change in `shop/shop.db`, `bin/shugo update -since last examples/catalog` brings the site up to date.
+To view the site, run `node examples/catalog/shop/generate.mjs 1000` and `bin/shugo build examples/catalog`, then `bin/shugo dev examples/catalog`: development mode starts with a copy of the data of the built site. After a change in `shop/shop.db`, `bin/shugo update -dev -since last examples/catalog` brings the site of development mode up to date, and `bin/shugo update -since last examples/catalog` the built one.
 
 ## How the example works
 

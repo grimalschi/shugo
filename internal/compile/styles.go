@@ -13,8 +13,6 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
-
-	"github.com/grimalschi/shugo/internal/project"
 )
 
 // style is one style sheet of the project: a .css file that some module
@@ -145,7 +143,7 @@ func (b *builder) styles(sheets []style, work string) (stylesheet, error) {
 		}
 		// A font or a picture the style sheets point at.
 		name := filepath.Base(file.Path)
-		if err := writeHashedFile(b.project.Path(project.Output, Assets, name), file.Contents); err != nil {
+		if err := writeHashedFile(b.project.Out(Assets, name), file.Contents); err != nil {
 			return out, err
 		}
 		out.assets = append(out.assets, name)
@@ -167,7 +165,7 @@ func (b *builder) tailwind(sheets []style, work string) ([]byte, error) {
 	if _, err := os.Stat(cli); err != nil {
 		return nil, errors.New("the style sheets use Tailwind, and it is not installed in the project: run `npm install tailwindcss @tailwindcss/cli` (or `bun add`)")
 	}
-	work = b.project.Path(project.Output, "tmp", work)
+	work = b.project.Out("tmp", work)
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return nil, err
 	}

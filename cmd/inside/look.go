@@ -139,7 +139,7 @@ type readRow struct {
 func lookAt(project string) (*look, error) {
 	l := &look{HTML: map[string]string{}}
 	var err error
-	if l.Data, err = lookAtData(filepath.Join(project, filepath.FromSlash(shugoproject.Database))); err != nil {
+	if l.Data, err = lookAtData(filepath.Join(project, shugoproject.Output, shugoproject.DataFile)); err != nil {
 		return nil, fmt.Errorf("the data database: %w", err)
 	}
 	path := filepath.Join(project, "_build", "store.db")
@@ -422,7 +422,7 @@ type change struct {
 // the first line of a row in the journal tells what it was, the table what
 // it is now.
 func changes(d dataLook, after int64, project string) ([]change, error) {
-	db, err := open(filepath.Join(project, filepath.FromSlash(shugoproject.Database)))
+	db, err := open(filepath.Join(project, shugoproject.Output, shugoproject.DataFile))
 	if err != nil {
 		return nil, err
 	}

@@ -8,17 +8,39 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/grimalschi/shugo/internal/project"
 )
 
 // marks is the table of the data database where the adapter keeps a line
-// for every table of data/ it has written: the table's name, and the
-// latest updated_at or deleted_at the table has given, if it gives changes.
-// Shugo does not keep a journal of its own tables.
+// for every table of data/ it has written: the table's name; the latest
+// updated_at or deleted_at the table has given, if it gives changes; and
+// the code that gave all its rows, as Codes tells it, while no other code
+// has given some of them since. Shugo does not keep a journal of its own
+// tables.
 const marks = "_shugo_adapter"
+
+// layMarks makes the table of marks, or gives one of an earlier Shugo its
+// column of code.
+func layMarks(tx *sql.Tx) error {
+	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS " + marks + " (name TEXT PRIMARY KEY, mark TEXT, code TEXT) WITHOUT ROWID"); err != nil {
+		return err
+	}
+	var coded int
+	if err := tx.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = 'code'", marks).Scan(&coded); err != nil {
+		return err
+	}
+	if coded == 0 {
+		_, err := tx.Exec("ALTER TABLE " + marks + " ADD COLUMN code TEXT")
+		return err
+	}
+	return nil
+}
 
 // counts are the rows one table added, changed and removed.
 type counts struct{ added, changed, removed int64 }
@@ -66,13 +88,110 @@ func remembered(database string) (map[string]string, error) {
 	return out, rows.Err()
 }
 
+// Kept reads, from the data database at path, the code that gave all the
+// rows of every table, as Codes tells it. A database that is not there, or
+// one an earlier Shugo wrote, tells of none.
+func Kept(path string) (map[string]string, error) {
+	out := map[string]string{}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	db, err := open(path, "ro")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var coded int
+	if err := db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = 'code'", marks).Scan(&coded); err != nil || coded == 0 {
+		return out, err
+	}
+	rows, err := db.Query("SELECT name, code FROM " + marks + " WHERE code IS NOT NULL")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, code string
+		if err := rows.Scan(&name, &code); err != nil {
+			return nil, err
+		}
+		out[name] = code
+	}
+	return out, rows.Err()
+}
+
+// Copy makes the data database at to a copy of the one at from, as it
+// stands at one moment, even while another process writes it. Nothing may
+// hold to open.
+func Copy(from, to string) error {
+	db, err := open(from, "ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	next := to + ".next"
+	os.Remove(next)
+	if _, err := db.Exec("VACUUM INTO ?", next); err != nil {
+		os.Remove(next)
+		return fmt.Errorf("copying %s: %w", from, err)
+	}
+	// The files SQLite keeps beside a database belong to the one that was
+	// there before.
+	for _, beside := range []string{"-wal", "-shm", "-journal"} {
+		if err := os.Remove(to + beside); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			os.Remove(next)
+			return err
+		}
+	}
+	return os.Rename(next, to)
+}
+
+// Drop drops, from the data database of the project, the tables whose
+// files are gone from data/, and returns their names.
+func Drop(p *project.Project) ([]string, error) {
+	database := p.Data()
+	if _, err := os.Stat(database); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	tables, err := Tables(p)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, t := range tables {
+		names = append(names, t.Name)
+	}
+	db, err := open(database, "rw")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := layMarks(tx); err != nil {
+		return nil, err
+	}
+	dropped, err := dropTablesGone(tx, names)
+	if err != nil {
+		return nil, err
+	}
+	return dropped, tx.Commit()
+}
+
 // apply writes the staging database into the data database in one
 // transaction. A table that gave all its rows takes their place; a table
 // that gave changes adds, changes and removes the rows it named. Only rows
 // that differ are written, so the journal the triggers of Shugo keep gets
 // exactly the rows that changed. With dropGone, the tables of files no
-// longer among tables go away.
-func apply(database, staging string, tables []string, dropGone bool) (map[string]counts, []string, error) {
+// longer among tables go away. Codes are what Codes tells of the tables
+// that were called.
+func apply(database, staging string, tables []string, dropGone bool, codes map[string]string) (map[string]counts, []string, error) {
 	db, err := open(database, "rwc")
 	if err != nil {
 		return nil, nil, err
@@ -94,7 +213,7 @@ func apply(database, staging string, tables []string, dropGone bool) (map[string
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS " + marks + " (name TEXT PRIMARY KEY, mark TEXT) WITHOUT ROWID"); err != nil {
+	if err := layMarks(tx); err != nil {
 		return nil, nil, err
 	}
 	type given struct {
@@ -128,12 +247,22 @@ func apply(database, staging string, tables []string, dropGone bool) (map[string
 		out[one.name] = c
 		switch {
 		case !one.incremental:
-			_, err = tx.Exec("INSERT INTO "+marks+" VALUES (?, NULL) ON CONFLICT (name) DO UPDATE SET mark = NULL", one.name)
+			_, err = tx.Exec("INSERT INTO "+marks+" (name, mark) VALUES (?, NULL) ON CONFLICT (name) DO UPDATE SET mark = NULL", one.name)
 		case one.mark.Valid:
-			_, err = tx.Exec("INSERT INTO "+marks+" VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET mark = excluded.mark", one.name, one.mark.String)
+			_, err = tx.Exec("INSERT INTO "+marks+" (name, mark) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET mark = excluded.mark", one.name, one.mark.String)
 		default:
 			// Nothing changed since: the table stands where it stood.
-			_, err = tx.Exec("INSERT INTO "+marks+" VALUES (?, NULL) ON CONFLICT (name) DO NOTHING", one.name)
+			_, err = tx.Exec("INSERT INTO "+marks+" (name, mark) VALUES (?, NULL) ON CONFLICT (name) DO NOTHING", one.name)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if one.mode == "all" {
+			// All the rows come from this code.
+			_, err = tx.Exec("UPDATE "+marks+" SET code = ? WHERE name = ?", nullable(codes[one.name]), one.name)
+		} else {
+			// Changes that other code gave mix with rows of the code before.
+			_, err = tx.Exec("UPDATE "+marks+" SET code = NULL WHERE name = ? AND code IS NOT ?", one.name, nullable(codes[one.name]))
 		}
 		if err != nil {
 			return nil, nil, err
@@ -142,38 +271,54 @@ func apply(database, staging string, tables []string, dropGone bool) (map[string
 
 	var dropped []string
 	if dropGone {
-		names, err := tx.Query("SELECT name FROM " + marks + " ORDER BY name")
-		if err != nil {
+		if dropped, err = dropTablesGone(tx, tables); err != nil {
 			return nil, nil, err
-		}
-		var gone []string
-		for names.Next() {
-			var name string
-			if err := names.Scan(&name); err != nil {
-				names.Close()
-				return nil, nil, err
-			}
-			if !slices.Contains(tables, name) {
-				gone = append(gone, name)
-			}
-		}
-		if err := names.Close(); err != nil {
-			return nil, nil, err
-		}
-		for _, name := range gone {
-			if _, err := tx.Exec("DROP TABLE IF EXISTS main." + quote(name)); err != nil {
-				return nil, nil, err
-			}
-			if _, err := tx.Exec("DELETE FROM "+marks+" WHERE name = ?", name); err != nil {
-				return nil, nil, err
-			}
-			dropped = append(dropped, name)
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
 	return out, dropped, nil
+}
+
+// dropTablesGone drops the tables that the adapter wrote and that are no
+// longer among tables, and returns their names.
+func dropTablesGone(tx *sql.Tx, tables []string) ([]string, error) {
+	names, err := tx.Query("SELECT name FROM " + marks + " ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	var gone []string
+	for names.Next() {
+		var name string
+		if err := names.Scan(&name); err != nil {
+			names.Close()
+			return nil, err
+		}
+		if !slices.Contains(tables, name) {
+			gone = append(gone, name)
+		}
+	}
+	if err := names.Close(); err != nil {
+		return nil, err
+	}
+	for _, name := range gone {
+		if _, err := tx.Exec("DROP TABLE IF EXISTS main." + quote(name)); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec("DELETE FROM "+marks+" WHERE name = ?", name); err != nil {
+			return nil, err
+		}
+	}
+	return gone, nil
+}
+
+// nullable is a text that is NULL when empty.
+func nullable(text string) any {
+	if text == "" {
+		return nil
+	}
+	return text
 }
 
 type column struct {

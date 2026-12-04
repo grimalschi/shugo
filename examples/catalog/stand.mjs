@@ -167,9 +167,10 @@ for (const change of changes) {
 console.table(rows);
 
 // The same shop built from scratch must give the same site: the copy has
-// the shop's database and the project, but no _build/ of its own.
+// the shop's database and the project, but no _build/ of its own, nor the
+// _dev/ of a development mode.
 const scratch = mkdtempSync(join(tmpdir(), "shugo-stand-"));
-const left = [join(here, "_build"), join(here, "node_modules")];
+const left = [join(here, "_build"), join(here, "_dev"), join(here, "node_modules")];
 cpSync(here, scratch, { recursive: true, filter: (path) => !left.includes(path) });
 run("build", scratch);
 run("export", scratch);

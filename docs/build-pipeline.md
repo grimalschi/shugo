@@ -6,7 +6,7 @@ The project is built in stages. Each stage has defined inputs and produces files
 
 - Compilation, data loading and expression evaluation, and runtime page assembly have separate inputs and outputs.
 - Change tracking sits between data loading and expression evaluation. Only affected portions are evaluated again. This is required whether Go compares the results between two TypeScript stages or TypeScript does the comparison directly.
-- A source change requires a new build and a full evaluation. `shugo dev` and `shugo status` can rebuild from the existing database. `shugo update` requires a compatible build and uses it to evaluate data changes. [CLI reference](../spec/cli.md#choosing-a-command) · [Live Reload proposal](proposals/live-reload.md)
+- A source change requires a new build and a full evaluation. `shugo dev` and `shugo status` rebuild by themselves, in a site of their own in `_dev/` with their own copy of the data. `shugo update` requires a compatible build and uses it to evaluate data changes. [CLI reference](../spec/cli.md#choosing-a-command) · [Live Reload proposal](proposals/live-reload.md)
 - The original update started a new JavaScript process, loaded all data, and compared the result with the previous build. The November 20, 2026 decisions replaced that design. An update now reads the database journal and evaluates the readers of the changed data. [Change tracking decisions](change-tracking.md#decisions)
 - One JavaScript process runs expressions and data-loading code for the whole evaluation. Process startup costs more than rendering an individual page.
 - Both Bun and Node must work as JavaScript runtimes.

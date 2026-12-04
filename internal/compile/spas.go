@@ -267,7 +267,7 @@ func (b *builder) buildSpas() (*spaOutput, error) {
 		Alias:               map[string]string{"@": b.project.Path(project.Source)},
 		Plugins:             []api.Plugin{b.spaPlugin(compiled)},
 		AbsWorkingDir:       b.project.Root,
-		Outdir:              b.project.Path(project.Output, Assets),
+		Outdir:              b.project.Out(Assets),
 		EntryNames:          "[name]-[hash]",
 		ChunkNames:          "spa-shared-[hash]",
 		AssetNames:          "spa-file-[name]-[hash]",
@@ -374,7 +374,7 @@ func (b *builder) spaHeads(routes []skeleton.Route, out *spaOutput, sheets []sty
 		link := ""
 		if len(bytes.TrimSpace(built.sheet)) > 0 {
 			name := "spa." + digest(built.sheet)[:10] + ".css"
-			if err := writeHashedFile(b.project.Path(project.Output, Assets, name), built.sheet); err != nil {
+			if err := writeHashedFile(b.project.Out(Assets, name), built.sheet); err != nil {
 				return err
 			}
 			out.sheets = append(out.sheets, name)
