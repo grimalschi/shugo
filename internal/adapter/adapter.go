@@ -110,8 +110,6 @@ type Options struct {
 	Since string
 	// Tables are the tables to sync; all of them when there are none.
 	Tables []string
-	// AllowRemoval lets all() remove most of a table.
-	AllowRemoval bool
 	// DropGone drops the tables whose files are gone even when Tables
 	// chooses some, as development mode does after an edit of data/.
 	DropGone bool
@@ -243,7 +241,7 @@ func Sync(p *project.Project, options Options) (*Report, error) {
 	if err := os.MkdirAll(filepath.Dir(database), 0o755); err != nil {
 		return nil, err
 	}
-	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0 || options.DropGone, options.AllowRemoval, codes)
+	applied, dropped, err := apply(database, staging, all, len(options.Tables) == 0 || options.DropGone, codes)
 	if err != nil {
 		return nil, err
 	}

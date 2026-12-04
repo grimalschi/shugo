@@ -66,7 +66,6 @@ The folder is the project; without it, the current one. Options:
                  since a moment, 2026-11-23T12:00:00Z or seconds of Unix time
   -table NAMES   with update: choose tables by name, separated
                  by commas or by repeating the option
-  -allow-removal with build or update: allow a table to lose most rows
   -dev           with update: have the dev that runs for the project take the
                  data again and compute what it reaches in its site; the
                  same as POST /_shugo/update at the address of dev
@@ -86,8 +85,8 @@ const Store = store.Filename
 
 // options are the options every command takes.
 var options = map[string][]string{
-	"build":  {"json", "runtime", "allow-removal"},
-	"update": {"json", "check", "runtime", "since", "table", "allow-removal", "dev"},
+	"build":  {"json", "runtime"},
+	"update": {"json", "check", "runtime", "since", "table", "dev"},
 	"serve":  {"addr", "config", "sandbox"},
 	"export": {"json", "out"},
 	"dev":    {"addr", "runtime"},
@@ -129,7 +128,6 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	pages := flags.String("pages", "", "")
 	flags.StringVar(&c.since, "since", "", "")
 	flags.Var(&c.tables, "table", "")
-	flags.BoolVar(&c.allowRemoval, "allow-removal", false, "")
 	flags.BoolVar(&c.toDev, "dev", false, "")
 	flags.Usage = func() { fmt.Fprint(stderr, usage) }
 	// The folder may stand before or after the options.
@@ -228,10 +226,9 @@ type command struct {
 	// tells them in its answer.
 	quiet bool
 	// Options and report for syncing data/.
-	since        string
-	tables       tableList
-	allowRemoval bool
-	synced       *adapter.Report
+	since  string
+	tables tableList
+	synced *adapter.Report
 	// toDev has update ask development mode to take the data: see updateDev.
 	toDev bool
 }
@@ -452,7 +449,7 @@ func (c *command) sync() error {
 			return err
 		}
 	}
-	report, err := adapter.Sync(c.project, adapter.Options{Since: c.since, Tables: c.tables, AllowRemoval: c.allowRemoval, Log: c.stderr})
+	report, err := adapter.Sync(c.project, adapter.Options{Since: c.since, Tables: c.tables, Log: c.stderr})
 	if err != nil || report == nil {
 		return err
 	}

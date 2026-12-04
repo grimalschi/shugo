@@ -239,14 +239,14 @@ func sameOptions(a, b adapter.Options) bool {
 		slices.Sort(names)
 		return slices.Compact(names)
 	}
-	return a.Since == b.Since && a.AllowRemoval == b.AllowRemoval && slices.Equal(tables(a.Tables), tables(b.Tables))
+	return a.Since == b.Since && slices.Equal(tables(a.Tables), tables(b.Tables))
 }
 
 // serveUpdate takes the data again, as update does for the site that is
 // built, and brings the site of development mode up to date with it: POST
-// at updatePath, with ?since=, ?table= and ?allow-removal as update takes
-// -since, -table and -allow-removal. It answers with an updateAnswer as
-// JSON, with the status 500 when something stopped it.
+// at updatePath, with ?since= and ?table= as update takes -since and
+// -table. It answers with an updateAnswer as JSON, with the status 500 when
+// something stopped it.
 func (s *site) serveUpdate(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -261,9 +261,6 @@ func (s *site) serveUpdate(w http.ResponseWriter, r *http.Request, id string) {
 				options.Tables = append(options.Tables, name)
 			}
 		}
-	}
-	if values, given := query["allow-removal"]; given {
-		options.AllowRemoval = values[0] != "0" && values[0] != "false"
 	}
 	var answer updateAnswer
 	status := http.StatusOK
@@ -321,9 +318,6 @@ func (c *command) updateDev() error {
 	}
 	if len(c.tables) > 0 {
 		query.Set("table", strings.Join(c.tables, ","))
-	}
-	if c.allowRemoval {
-		query.Set("allow-removal", "1")
 	}
 	address := url.URL{Scheme: "http", Host: note.Address, Path: updatePath, RawQuery: query.Encode()}
 	response, err := devClient.Post(address.String(), "", nil)

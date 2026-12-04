@@ -33,7 +33,6 @@ The directory is the site project. It defaults to the current directory.
 | `-check` | With `update`, reevaluate everything and report which pages changed despite reading no changed rows. |
 | `-since last` or `-since moment` | With `update`, call `since()` where supported, using the moment Shugo remembers for each table or the supplied moment in ISO 8601 or seconds of Unix time. By default, each selected table runs `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
-| `-allow-removal` | With `build` or `update`, let `all()` of a table remove more than ten rows and more than half its rows. |
 | `-dev` | With `update`, have the `shugo dev` that runs for the project take the data again into its own site, and compute what it reaches there. `_build/` stays as it is, and no build is required. See [Data of development mode](#data-of-development-mode). |
 | `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
@@ -273,7 +272,7 @@ shugo update -dev -since last        # tables with since() give their changes
 shugo update -dev -table products    # one table
 ```
 
-`shugo update -dev` finds the `shugo dev` that runs for the project by `_dev/dev.json`, asks it, and waits for the answer. Without a running `shugo dev`, it is an error, and nothing is taken. The same is `POST /_shugo/update` at the address of `shugo dev`, with `?since=`, `?table=` and `?allow-removal` for the options. Both answer with the report of `shugo update`, with `sync` for what the tables gave, as `-json` prints it, and with `errors`, as the status gives them, when something stopped the update. The HTTP answer has the status 500 then, and 400 for a `since` it cannot read. When the tables gave nothing new, the answer has no report, and the command says that development mode had nothing to compute.
+`shugo update -dev` finds the `shugo dev` that runs for the project by `_dev/dev.json`, asks it, and waits for the answer. Without a running `shugo dev`, it is an error, and nothing is taken. The same is `POST /_shugo/update` at the address of `shugo dev`, with `?since=` and `?table=` for the options. Both answer with the report of `shugo update`, with `sync` for what the tables gave, as `-json` prints it, and with `errors`, as the status gives them, when something stopped the update. The HTTP answer has the status 500 then, and 400 for a `since` it cannot read. When the tables gave nothing new, the answer has no report, and the command says that development mode had nothing to compute.
 
 Requests that come while the data is being taken do not pile up: those that ask for the same while a taking waits to begin share it. Each answer holds data taken after its request. While the tables give their rows, development mode answers pages and the status as its site stands: a slow source holds up only those who asked for the data.
 
