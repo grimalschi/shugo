@@ -1,6 +1,7 @@
 package record
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"runtime"
@@ -55,6 +56,18 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if got := back.Blocks[2].Snippet([]byte("children")); !reflect.DeepEqual(got, []int{1}) {
 		t.Errorf("snippet children: %v", got)
+	}
+}
+
+func TestOriginPayload(t *testing.T) {
+	body := Fragment{Texts: html("", "/item"), Holes: []Hole{{Kind: Origin}}}
+	data := (&Record{Blocks: []Block{{Body: body}}}).Encode()
+	if got := mustDecode(t, data).Blocks[0].Body; !reflect.DeepEqual(got.Holes, body.Holes) {
+		t.Fatalf("decoded origin hole: %+v", got.Holes)
+	}
+	withPath := bytes.Replace(data, []byte{'o', 0}, []byte{'o', 2, '/', 'x'}, 1)
+	if _, err := Decode(withPath); !errors.Is(err, errDamaged) {
+		t.Fatalf("origin with a path: %v", err)
 	}
 }
 

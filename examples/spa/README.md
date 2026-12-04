@@ -14,6 +14,8 @@ This project combines a pre-rendered shop, a basket island, a standalone login p
 
 The shop header and global CSS belong to the `(shop)` route group. The admin layout imports its own CSS, and both sides import the same price component. [Shop layout](src/pages/(shop)/+layout.svelte) · [Price.svelte](src/components/Price.svelte)
 
+The build puts the admin and login bundles under `/_assets/spa/admin/` and `/_assets/spa/login/` respectively. The demo login uses local storage to show navigation between the apps. A deployment can protect an SPA's pages and files at the proxy. [SPA asset URLs](../../spec/spas.md#asset-urls)
+
 The product data is a public fixture. Shugo generates `/api/products.json` during the build, and the admin fetches it from the browser. [File route](src/pages/api/products.json.ts) · [Browser API helper](src/pages/admin.spa/api.ts)
 
 ## Run the example

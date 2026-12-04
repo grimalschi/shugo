@@ -53,7 +53,7 @@ All connected files and styles of all components are collected into one `_build/
 
 The exception is the `<svelte:options css="injected" />` component: its styles go not to file, but to `<style>` in `<head>` of each page where it is shown, once per page, no matter how many blocks it shows.
 
-An SPA document uses `_build/assets/spa.<hash>.css` when it has styles. The stylesheet contains CSS from the outer layouts and the SPA's dependency graph. [SPA layouts and styles](spas.md#layouts-and-styles)
+An SPA document with styles uses `assets/spa/<id>/spa.<hash>.css` under `_build/` or `_dev/`. The stylesheet contains CSS from the SPA's browser dependencies and any enclosing server layouts. [SPA asset URLs](spas.md#asset-urls) · [SPA layouts and styles](spas.md#layouts-and-styles)
 
 Fonts and images that styles link to via `url(…)` are copied alongside.
 

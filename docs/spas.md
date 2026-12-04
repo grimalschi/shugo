@@ -5,10 +5,10 @@ An SPA is a browser-rendered page or section under `src/pages/`. The server and 
 ## Compilation
 
 1. `Project.Spas` finds standalone `.spa.svelte` pages and `.spa/` directories. `route.ParseSpa` resolves the base address, and `route.ParseScreen` resolves each screen. The compiler orders the screens using the same route precedence as static pages.
-2. A single esbuild browser bundle covers all SPAs. Each screen and browser layout has its own entry point. The document preloads the framework entry point's dependencies, and the runtime preloads the selected screen's dependencies as it imports that screen. Project Svelte components compile in runes mode. npm components use the mode their authors chose.
+2. Each SPA has its own esbuild browser bundle under its [asset URL prefix](../spec/spas.md#asset-urls). Each screen and browser layout has its own entry point. The document preloads the framework entry point's dependencies, and the runtime preloads the selected screen's dependencies as it imports that screen. Project Svelte components compile in runes mode. npm components use the mode their authors chose.
 3. The compiler embeds a JSON route table in each document. It lists screen patterns, path segments, the ordered layout and screen modules, parameter names, module dependencies, and the fallback view. It also records matching addresses reserved for redirects and public files.
-4. The server bundle contains a generated module for each SPA document, plus regular pages, layouts, file modules and the code they import. The generated module supplies the mount point, table, and startup script. The layouts above the SPA wrap it during evaluation.
-5. The compiler builds an SPA stylesheet from the outer layouts' imports and the SPA browser graph. Its link, module preloads and `noindex` tag are stored in the route's `spa.head`. The SPA files, bundled dependencies, and relevant paths in `public/` are tracked as compilation inputs.
+4. The server bundle contains a generated module for each SPA document, plus regular pages, layouts, file modules and the code they import. The generated module supplies the mount point, table, and startup script. A folder SPA with its own `document.html` uses that document and its browser layouts. Otherwise, the server layouts above the SPA wrap it during evaluation.
+5. The compiler builds the SPA stylesheet from its browser graph and any enclosing server layouts' imports. Its link, module preloads and `noindex` tag are stored in the route's `spa.head`. SPA documents, files, dependencies, and relevant paths in `public/` are tracked as compilation inputs.
 
 ## Evaluation
 

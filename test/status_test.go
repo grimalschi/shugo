@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -158,6 +159,63 @@ export const getStaticPaths = () => Array.from({ length: 150 }, (_, i) => ({ par
 	}
 	if out, _, _ := shugo(t, "status", "-pages", "/", s.root); !strings.HasSuffix(out, "    /n/099\n    and 50 more\n") {
 		t.Errorf("the rest in words: %s", out)
+	}
+}
+
+func TestStatusOfSpaScreens(t *testing.T) {
+	s := newSite(t, `
+-- src/pages/index.svelte --
+<h1>Home</h1>
+-- src/pages/area/portal.spa.svelte --
+<h1>Portal</h1>
+-- src/pages/shop.spa/index.svelte --
+<h1>Shop</h1>
+<style>h1 { color: red }</style>
+-- src/pages/shop.spa/items/[id].svelte --
+<h1>Item</h1>
+`)
+	s.store.Close()
+	if told, code := status(t, s.root); code != 0 || told.SpaScreens != nil {
+		t.Fatalf("status without -pages: %d %+v", code, told)
+	}
+
+	told, code := status(t, "-pages", "/", s.root)
+	want := []cli.SpaScreen{
+		{File: "src/pages/area/portal.spa.svelte", Route: "/area/portal", Spa: "/area/portal", AssetsPrefix: "/_assets/spa/area~2fportal/"},
+		{File: "src/pages/shop.spa/index.svelte", Route: "/shop", Spa: "/shop", AssetsPrefix: "/_assets/spa/shop/"},
+		{File: "src/pages/shop.spa/items/[id].svelte", Route: "/shop/items/[id]", Spa: "/shop", AssetsPrefix: "/_assets/spa/shop/"},
+	}
+	if code != 0 || !slices.Equal(told.SpaScreens, want) {
+		t.Fatalf("SPA screens: %d %+v, want %+v", code, told.SpaScreens, want)
+	}
+	pages := []string{
+		"/ src/pages/index.svelte 1 /",
+		"/area/portal src/pages/area/portal.spa.svelte 1 /area/portal",
+		"/shop src/pages/shop.spa 1 /shop",
+	}
+	if got := routesOf(told); !slices.Equal(got, pages) {
+		t.Errorf("pages: %q, want %q", got, pages)
+	}
+
+	told, code = status(t, "-pages", "/shop/items/", s.root)
+	if code != 0 || len(told.Pages) != 0 || !slices.Equal(told.SpaScreens, want[2:]) {
+		t.Errorf("status filtered by screen pattern: %d %+v", code, told)
+	}
+
+	d := startDev(t, s.root)
+	if told := d.status("?pages=/"); !slices.Equal(told.SpaScreens, want) {
+		t.Errorf("development mode SPA screens: %+v, want %+v", told.SpaScreens, want)
+	}
+	document := d.get("/shop")
+	prefix := regexp.QuoteMeta(want[1].AssetsPrefix)
+	for _, pattern := range []string{`href="(` + prefix + `[^"/]+\.css)"`, `src="(` + prefix + `[^"/]+\.js)"`} {
+		link := regexp.MustCompile(pattern).FindStringSubmatch(document)
+		if link == nil {
+			t.Fatalf("development mode SPA document has no asset matching %s: %s", pattern, document)
+		}
+		if asset := d.get(link[1]); asset == "" {
+			t.Errorf("development mode SPA asset is empty: %s", link[1])
+		}
 	}
 }
 

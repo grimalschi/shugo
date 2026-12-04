@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,6 +21,8 @@ import (
 // is built anew for every request from what the store has at that moment.
 type Server struct {
 	Pages *Pages
+	// Origin is the public address when serving a single site.
+	Origin string
 	// Root is the folder of the project: its files of the public folder are
 	// published as they are, and those the compiler made, under
 	// compile.AssetsURL.
@@ -58,6 +61,10 @@ const notFound = "/404"
 var buffers = sync.Pool{New: func() any { return new([]byte) }}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.serveHTTP(w, r, s.Origin)
+}
+
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, origin string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "this site only answers GET and HEAD", http.StatusMethodNotAllowed)
@@ -66,13 +73,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	address := r.URL.Path
 	switch {
 	case strings.HasPrefix(address, compile.AssetsURL):
+		name := compiledAssetName(r.URL)
+		if name == "" {
+			http.NotFound(w, r)
+			return
+		}
 		// The name of such a file changes with its content.
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		space := s.Space
 		if space == "" {
 			space = project.Output
 		}
-		if !s.file(w, r, path.Join(space, compile.Assets), strings.TrimPrefix(address, compile.AssetsURL)) {
+		if !s.file(w, r, path.Join(space, compile.Assets), name) {
 			w.Header().Del("Cache-Control")
 			http.NotFound(w, r)
 		}
@@ -106,7 +118,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.Search != nil && r.URL.RawQuery != "" {
 		forRequest = func() replaceIsland { return s.forRequest(ctx, r.URL, &filtered) }
 	}
-	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest)
+	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest, origin)
 	if errors.Is(err, errSearchTooLong) {
 		http.Error(w, errSearchTooLong.Error(), http.StatusRequestURITooLong)
 		return
@@ -151,7 +163,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if document == "" {
 		document, status, forRequest = notFound, http.StatusNotFound, nil
 	}
-	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest)
+	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest, origin)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -162,6 +174,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	*buffer = page.Body
 	s.answer(w, r, status, page)
+}
+
+// compiledAssetName keeps every SPA's files under its canonical URL prefix.
+// File names below that prefix may still use ordinary URL escaping.
+func compiledAssetName(u *url.URL) string {
+	name := strings.TrimPrefix(u.Path, compile.AssetsURL)
+	if name == "." || !fs.ValidPath(name) {
+		return ""
+	}
+	dir, rest, _ := strings.Cut(name, "/")
+	if strings.EqualFold(dir, compile.SPAAssetsDir) {
+		key, _, hasFile := strings.Cut(rest, "/")
+		if !hasFile || key != strings.ToLower(key) || !strings.HasPrefix(u.EscapedPath(), compile.SPAAssetsURL+key+"/") {
+			return ""
+		}
+	}
+	return name
 }
 
 // answer answers with a page. The page may differ at the next request, so

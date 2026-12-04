@@ -58,7 +58,7 @@ func TestNothingIsLeftOfAReading(t *testing.T) {
 				meanwhile()
 			}
 			return nil
-		})
+		}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

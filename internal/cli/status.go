@@ -39,6 +39,8 @@ type Status struct {
 	// was asked, sorted by route. There are none while an error stops the
 	// site from being up to date.
 	Pages []Route `json:"pages,omitzero"`
+	// SpaScreens are the screen patterns matching the same request, sorted by route.
+	SpaScreens []SpaScreen `json:"spaScreens,omitempty"`
 }
 
 // Problem is an error or a warning, at its place in a file of the project
@@ -72,6 +74,14 @@ type Route struct {
 	// their addresses in order, listed at most.
 	Count int      `json:"count"`
 	Paths []string `json:"paths"`
+}
+
+// SpaScreen is a browser route and the SPA it belongs to.
+type SpaScreen struct {
+	File         string `json:"file"`
+	Route        string `json:"route"`
+	Spa          string `json:"spa"`
+	AssetsPrefix string `json:"assetsPrefix"`
 }
 
 // listed is how many addresses of a route a status gives at most: a shop of
@@ -480,28 +490,28 @@ func (s *site) status(pages *string) Status {
 		}
 		status.Warnings = append(status.Warnings, problemsOf(warnings)...)
 		if pages != nil {
-			status.Pages, err = listPages(v, *pages)
+			status.Pages, status.SpaScreens, err = listPages(v, *pages)
 		}
 		return err
 	})
 	if err != nil {
 		status.Errors = append(status.Errors, problems(err)...)
-		status.Pages = nil
+		status.Pages, status.SpaScreens = nil, nil
 	}
 	return status
 }
 
-// listPages returns the routes with pages whose addresses contain text,
-// sorted by route, with the first addresses of every route.
-func listPages(v *store.View, text string) ([]Route, error) {
+// listPages returns the routes with pages or SPA screen patterns that contain
+// text, sorted by route. It lists the first matching addresses of every route.
+func listPages(v *store.View, text string) ([]Route, []SpaScreen, error) {
 	routes := []Route{}
 	_, kept, err := v.Build()
 	if err != nil || kept == nil {
-		return routes, err
+		return routes, nil, err
 	}
 	site, err := skeleton.Decode(kept)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	found := map[int]*Route{}
 	err = v.Paths(text, func(path string, route int) error {
@@ -523,7 +533,21 @@ func listPages(v *store.View, text string) ([]Route, error) {
 		routes = append(routes, *r)
 	}
 	slices.SortFunc(routes, func(a, b Route) int { return strings.Compare(a.Route, b.Route) })
-	return routes, err
+	var screens []SpaScreen
+	for _, r := range site.Routes {
+		if r.Spa == nil {
+			continue
+		}
+		for _, screen := range r.Spa.Screens {
+			if screen.File != "" && strings.Contains(screen.Pattern, text) {
+				screens = append(screens, SpaScreen{
+					File: screen.File, Route: screen.Pattern, Spa: r.Pattern, AssetsPrefix: r.Spa.AssetsPrefix,
+				})
+			}
+		}
+	}
+	slices.SortFunc(screens, func(a, b SpaScreen) int { return strings.Compare(a.Route, b.Route) })
+	return routes, screens, err
 }
 
 // problems returns the errors in err, each at its place when it has one.
@@ -601,6 +625,12 @@ func (c *command) words(status Status) string {
 	}
 	if c.pages != nil {
 		pagesInWords(&out, *c.pages, status.Pages)
+		if len(status.SpaScreens) > 0 {
+			fmt.Fprintf(&out, "SPA screens (%d)\n", len(status.SpaScreens))
+			for _, screen := range status.SpaScreens {
+				fmt.Fprintf(&out, "  %s  %s\n", screen.Route, screen.File)
+			}
+		}
 	}
 	return strings.TrimSuffix(out.String(), "\n")
 }

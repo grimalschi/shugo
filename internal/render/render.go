@@ -32,7 +32,7 @@ const (
 // page in its layouts, inside the shell of the site. A module gives a file
 // of its own type, written as it is.
 func Page(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source) ([]byte, error) {
-	return PageWithIslands(nil, dst, site, route, rec, src, nil)
+	return PageWithIslands(nil, dst, site, route, rec, src, nil, "")
 }
 
 // Island holds the SSR output and inputs for hydrating one component.
@@ -47,26 +47,34 @@ type Island struct {
 
 // PageWithIslands is Page within a budget, for a request that can change the
 // input of an island: replace gives such an island its markup for the request
-// before it is written. Export and ordinary requests use the stored output.
-func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error) ([]byte, error) {
+// before it is written. The origin fills URLs that need the publication address.
+func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error, origin string) ([]byte, error) {
 	if route < 0 || route >= len(site.Routes) {
 		return dst, fmt.Errorf("the page is of route %d, which the site does not have", route)
 	}
-	r := renderer{budget: budget, site: site, route: route, src: src, out: dst, start: len(dst), replace: replace}
+	r := renderer{budget: budget, site: site, route: route, src: src, out: dst, start: len(dst), replace: replace, origin: origin}
 	if site.FileRoute(route) {
 		if err := r.show(rec, rec.Top, nil); err != nil {
 			return dst, err
 		}
 		return r.out, nil
 	}
-	r.out = append(r.out, site.Shell.Before...)
+	shell := site.Shell
+	if spa := site.Routes[route].Spa; spa != nil && spa.Shell != nil {
+		shell = *spa.Shell
+	}
+	shell, err := ShellWithOrigin(shell, origin)
+	if err != nil {
+		return dst, err
+	}
+	r.out = append(r.out, shell.Before...)
 	r.headAt = len(r.out)
-	r.out = append(r.out, site.Shell.Middle...)
+	r.out = append(r.out, shell.Middle...)
 	if err := r.show(rec, rec.Top, nil); err != nil {
 		return dst, err
 	}
 	r.out = append(r.out, site.Mounts["body"]...)
-	r.out = append(r.out, site.Shell.After...)
+	r.out = append(r.out, shell.After...)
 	if err := r.putHead(); err != nil {
 		return dst, err
 	}
@@ -95,6 +103,7 @@ type renderer struct {
 	site   *skeleton.Site
 	route  int
 	src    Source
+	origin string
 	out    []byte
 	start  int
 	depth  int
@@ -166,11 +175,16 @@ func (r *renderer) show(rec *record.Record, at int, from *frame) error {
 	return r.fragment(rec, &b.Body, from)
 }
 
-// fragment writes HTML with holes, filling every hole. A step for every text
-// counts all that is shown: a fragment of a record has one text at least.
+// fragment writes a fragment, filling every hole. A step for every text
+// counts all blocks that are shown. Origin holes already count as steps at
+// decoding, so their additional cost is based on how much text they write.
 func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame) error {
 	for i, text := range f.Texts {
-		if err := r.budget.Step(1); err != nil {
+		steps := 1
+		if i < len(f.Holes) && f.Holes[i].Kind == record.Origin {
+			steps = (len(text) + len(r.origin)) / weight
+		}
+		if err := r.budget.Step(steps); err != nil {
 			return err
 		}
 		r.out = append(r.out, text...)
@@ -202,6 +216,11 @@ func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame)
 			if err := r.island(hole.Text); err != nil {
 				return err
 			}
+		case record.Origin:
+			if r.origin == "" {
+				return ErrOriginRequired
+			}
+			r.out = append(r.out, r.origin...)
 		case record.Style:
 			if err := r.budget.through(len(hole.Text)); err != nil {
 				return err

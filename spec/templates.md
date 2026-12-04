@@ -72,7 +72,9 @@ A component can also be part of an island's dependency graph, where Svelte compi
   | --- | --- |
   | `query(table)` | Query the project database. See [Loading data](data-loading.md). |
   | `paginate(…)` | Select one page of a list. See [Pagination](dynamic-pages.md#pagination). |
-  | `page.url` | A `URL` resolved against the site address in `shugo.json`. |
+  | `origin` | The publication origin to [interpolate in static output](authoring.md#writing-absolute-publication-urls). |
+  | `page.pathname` | The encoded path of the page, such as `/products/jug`. |
+  | `page.url` | The build-time `URL` resolved against the legacy `site` setting in `shugo.json`. |
   | `page.params` | Route parameters, such as `{ slug: "jug" }` for `/products/[slug]`. |
   | `page.route.id` | The route pattern, such as `/products/[slug]`. |
   | `page.status` | 200 by default and 404 for `404.svelte`. |

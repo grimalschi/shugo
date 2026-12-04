@@ -103,7 +103,7 @@ func TestSpa(t *testing.T) {
 		t.Fatalf("report: %+v", report)
 	}
 	document := s.page("/admin")
-	asset := `/_assets/(spa[\w.-]*\.(?:js|css))`
+	asset := `/_assets/(spa/admin/[\w.-]+\.(?:js|css))`
 	shape := regexp.MustCompile(`^<meta name="robots" content="noindex"><link rel="stylesheet" href="` + asset + `">(?:<link rel="modulepreload" href="` + asset + `">)+` +
 		`<main><div data-shugo-spa style="display:contents"></div><script type="application/json" data-shugo-screens>(\{.*\})</script><script type="module" src="` + asset + `"></script></main>$`)
 	found := shape.FindStringSubmatch(document)
@@ -179,8 +179,122 @@ func TestSpa(t *testing.T) {
 	// A page that is an SPA has one screen, its own, and the words of the
 	// framework for what cannot be there.
 	login := s.page("/login")
-	if !strings.Contains(login, `{"base":"/login","code":[["/_assets/spa-2-1-`) || !strings.Contains(login, `"missing":[-1],"leave":[]}`) {
+	if !strings.Contains(login, `{"base":"/login","code":[["/_assets/spa/login/`) || !strings.Contains(login, `"missing":[-1],"leave":[]}`) {
 		t.Errorf("the page: %s", login)
+	}
+}
+
+func TestSpaAssetNamespaces(t *testing.T) {
+	s := newSite(t, `
+-- src/document.html --
+<html><head>%shugo.head%</head><body data-shell="site">%shugo.body%</body></html>
+-- src/pages/+layout.svelte --
+<script>let { children } = $props()</script>
+<main data-site-layout>{@render children()}</main>
+-- src/pages/index.svelte --
+<h1>Home</h1>
+-- src/pages/admin.spa/index.svelte --
+<script>
+import { shared } from "@/lib/shared"
+import icon from "./icon.svg"
+</script>
+<h1 class="badge">ADMIN VIEW {shared()}</h1>
+<img src={icon} alt="">
+<style>.badge { background: url("./badge.svg") }</style>
+-- src/pages/admin.spa/icon.svg --
+<svg xmlns="http://www.w3.org/2000/svg" id="admin-icon"/>
+-- src/pages/admin.spa/badge.svg --
+<svg xmlns="http://www.w3.org/2000/svg" id="admin-badge"/>
+-- src/pages/Labs/café.spa/document.html --
+<html><head>%shugo.head%</head><body data-shell="labs">%shugo.body%</body></html>
+-- src/pages/Labs/café.spa/index.svelte --
+<script>
+import { shared } from "@/lib/shared"
+import icon from "./icon.svg"
+</script>
+<h1 class="badge">LAB VIEW {shared()}</h1>
+<img src={icon} alt="">
+<style>.badge { background: url("./badge.svg") }</style>
+-- src/pages/Labs/café.spa/icon.svg --
+<svg xmlns="http://www.w3.org/2000/svg" id="lab-icon"/>
+-- src/pages/Labs/café.spa/badge.svg --
+<svg xmlns="http://www.w3.org/2000/svg" id="lab-badge"/>
+-- src/lib/shared.ts --
+export const shared = () => "SHARED VIEW " + window.location.pathname
+`)
+	s.build()
+	ts := serve(t, s)
+	out := filepath.Join(s.root, "dist")
+	s.export(out)
+
+	assetURL := regexp.MustCompile(`/_assets/[\w./~-]+`)
+	checkURLs := func(name, body, prefix string) int {
+		t.Helper()
+		urls := assetURL.FindAllString(body, -1)
+		for _, url := range urls {
+			if !strings.HasPrefix(url, prefix) {
+				t.Errorf("%s links %s outside %s", name, url, prefix)
+			}
+		}
+		return len(urls)
+	}
+	assets := s.assets()
+	served := 0
+	for _, c := range []struct {
+		address, page, prefix, shell, own, other string
+		usesSiteLayout                           bool
+	}{
+		{"/admin", "admin.html", "/_assets/spa/admin/", "site", "admin", "lab", true},
+		{"/Labs/caf%C3%A9", "Labs/café.html", "/_assets/spa/~4cabs~2fcaf~c3~a9/", "labs", "lab", "admin", false},
+	} {
+		status, _, document := get(t, ts, c.address)
+		if status != http.StatusOK || !strings.Contains(document, `data-shell="`+c.shell+`"`) ||
+			strings.Contains(document, `data-site-layout`) != c.usesSiteLayout {
+			t.Errorf("%s: status %d, document %s", c.address, status, document)
+		}
+		if checkURLs(c.address, document, c.prefix) == 0 {
+			t.Errorf("no asset URLs in %s: %s", c.address, document)
+		}
+		expect(t, s.read("dist/"+c.page), document)
+
+		var code, images strings.Builder
+		for _, name := range assets {
+			url := compile.AssetsURL + name
+			if !strings.HasPrefix(url, c.prefix) {
+				continue
+			}
+			served++
+			status, _, body := get(t, ts, url)
+			if status != http.StatusOK {
+				t.Errorf("%s: status %d", url, status)
+			}
+			expect(t, s.read("dist"+url), body)
+			switch filepath.Ext(name) {
+			case ".js":
+				checkURLs(url, body, c.prefix)
+				code.WriteString(body)
+			case ".css":
+				if checkURLs(url, body, c.prefix) == 0 {
+					t.Errorf("no asset URLs in %s: %s", url, body)
+				}
+			case ".svg":
+				images.WriteString(body)
+			}
+		}
+		if !strings.Contains(code.String(), strings.ToUpper(c.own)+" VIEW") || !strings.Contains(code.String(), "SHARED VIEW") ||
+			strings.Contains(code.String(), strings.ToUpper(c.other)+" VIEW") {
+			t.Errorf("%s: JavaScript does not match its SPA", c.prefix)
+		}
+		if !strings.Contains(images.String(), c.own+"-icon") || !strings.Contains(images.String(), c.own+"-badge") ||
+			strings.Contains(images.String(), c.other+"-icon") || strings.Contains(images.String(), c.other+"-badge") {
+			t.Errorf("%s: SVG dependencies do not match its SPA", c.prefix)
+		}
+	}
+	if served != len(assets) {
+		t.Errorf("compiled files outside the SPA prefixes: %v", assets)
+	}
+	if done := s.export(out); done.Written != 0 || done.Removed != 0 || done.Built != 0 {
+		t.Errorf("an export with nothing new: %+v", done)
 	}
 }
 
@@ -251,11 +365,17 @@ func TestSpaExport(t *testing.T) {
 	s.build()
 	out := filepath.Join(s.root, "dist")
 	// Four pages and one more screen, the style sheets and the modules.
-	assets := func() int {
-		files, _ := filepath.Glob(filepath.Join(out, "_assets", "*"))
-		return len(files)
+	done := s.export(out)
+	assets := 0
+	if err := filepath.WalkDir(filepath.Join(out, "_assets"), func(_ string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			assets++
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if done := s.export(out); done.Pages != 4 || done.Files != 5+assets() || done.Written != done.Files {
+	if done.Pages != 4 || done.Files != 5+assets || done.Written != done.Files {
 		t.Errorf("first export: %+v", done)
 	}
 	read := func(name string) string { return s.read("dist/" + name) }
@@ -471,12 +591,16 @@ func TestSpaSources(t *testing.T) {
 		"-- src/pages/admin.spa/team.svelte --\n<h1>TEAM SCREEN</h1>",
 		"-- src/pages/admin.spa/+layout.svelte --\n<script>let { children } = $props()</script>{@render children()}",
 		"-- src/pages/login.spa.svelte --\n<h1>NEW SCREEN</h1>",
+		"-- src/pages/admin.spa/document.html --\n%shugo.head%<article>%shugo.body%</article>",
 	} {
 		s.write(files)
 		fresh(false, files)
 		s.build()
 		fresh(true, files)
 	}
+	s.remove("src/pages/admin.spa/document.html")
+	fresh(false, "a document that is gone")
+	s.build()
 	s.remove("src/pages/admin.spa/team.svelte")
 	fresh(false, "a screen that is gone")
 }

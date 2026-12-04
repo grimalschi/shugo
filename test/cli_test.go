@@ -110,7 +110,7 @@ export function all() {
 		t.Run(test.name, func(t *testing.T) {
 			s := &site{t: t, root: t.TempDir()}
 			s.write("-- src/pages/index.svelte --\n<p>hi</p>\n" + test.table)
-			if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+			if out, errs, status := shugo(t, "update", "-json", s.root); status != 3 || out != "" || !strings.Contains(errs, "shugo build") {
 				t.Fatalf("update before a build: %d\n%s\n%s", status, out, errs)
 			}
 			for _, name := range []string{"_build/sources.json", "_build/site.json", "_build/eval.mjs", "_build/store.db", "_build/data.db", "adapter-ran"} {
@@ -145,7 +145,7 @@ import { getItems } from "@/lib/data"
 		t.Errorf("an update with nothing new: %d\n%s\n%s", status, out, errs)
 	}
 	s.write("-- data/items.json --\n[\"b\"]")
-	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+	if out, errs, status := shugo(t, "update", s.root); status != 3 || !strings.Contains(errs, "shugo build") {
 		t.Fatalf("update: %d\n%s\n%s", status, out, errs)
 	}
 	exportedPage := func() string {
@@ -166,7 +166,7 @@ import { getItems } from "@/lib/data"
 	}
 	// A new template is a change of the project too.
 	s.write("-- src/pages/more.svelte --\n<p>more</p>")
-	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+	if out, errs, status := shugo(t, "update", s.root); status != 3 || !strings.Contains(errs, "shugo build") {
 		t.Errorf("an update after a new page: %d\n%s\n%s", status, out, errs)
 	}
 }

@@ -39,7 +39,7 @@ type Site struct {
 	// the end of the head, as the link to the style sheet of the pages, and
 	// under "body" at the end of the body.
 	Mounts map[string]string `json:"mounts,omitempty"`
-	// Origin is the address of the site: "https://example.com".
+	// Origin is the legacy base for page.url during evaluation.
 	Origin string `json:"origin,omitempty"`
 	// Redirects sends one path to another.
 	Redirects map[string]string `json:"redirects,omitempty"`
@@ -95,6 +95,10 @@ type Spa struct {
 	// with a screen or without: it is a folder, and not a page.
 	Below   bool     `json:"below,omitempty"`
 	Screens []Screen `json:"screens"`
+	// AssetsPrefix is the base URL of the files built for this SPA.
+	AssetsPrefix string `json:"assetsPrefix,omitempty"`
+	// Shell is an optional document of the SPA itself.
+	Shell *Shell `json:"shell,omitempty"`
 	// Head is the markup the framework adds at the end of the head of the
 	// document, in place of that of the pages: see Mounts.
 	Head string `json:"head,omitempty"`
@@ -104,6 +108,7 @@ type Spa struct {
 type Screen struct {
 	Pattern  string    `json:"pattern"` // "/admin/products/[id]"
 	Segments []Segment `json:"segments"`
+	File     string    `json:"file,omitempty"`
 }
 
 // Spa returns the SPA that an address, as a request writes it, belongs to:
@@ -191,8 +196,9 @@ type Shell struct {
 
 // The places of a shell.
 const (
-	HeadPlace = "%shugo.head%"
-	BodyPlace = "%shugo.body%"
+	HeadPlace   = "%shugo.head%"
+	BodyPlace   = "%shugo.body%"
+	OriginPlace = "%shugo.origin%"
 )
 
 // DefaultShell is the document of a project without src/document.html.

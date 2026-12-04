@@ -45,18 +45,18 @@ type Block struct {
 	Title      []byte
 }
 
-// Fragment is HTML with holes in it: Texts[0], Holes[0], Texts[1], … The
+// Fragment is HTML or file text with holes in it: Texts[0], Holes[0], Texts[1], … The
 // texts are one more than the holes.
 type Fragment struct {
 	Texts [][]byte
 	Holes []Hole
 }
 
-// Hole is a place in HTML that something else fills when the page is shown.
+// Hole is a place in a fragment that something else fills when it is written.
 type Hole struct {
 	Kind  HoleKind
 	Block int    // Child: the block of the record that stands here
-	Text  []byte // Given: the name of the snippet; Island: what the island is, in JSON; Style: the <style>
+	Text  []byte // snippet name, island JSON or <style>
 }
 
 // HoleKind says what fills a hole.
@@ -68,7 +68,8 @@ const (
 	Island HoleKind = 'i' // a Svelte island
 	// Style is the <style> of a component compiled with css="injected": it
 	// goes into the head of a page once, however many blocks give it.
-	Style HoleKind = 's'
+	Style  HoleKind = 's'
+	Origin HoleKind = 'o' // the public origin, with an empty payload
 )
 
 // Empty tells whether a fragment has nothing to show.
@@ -131,9 +132,12 @@ func (f *Fragment) append(out []byte) []byte {
 	for i, hole := range f.Holes {
 		out = appendBytes(out, f.Texts[i])
 		out = append(out, byte(hole.Kind))
-		if hole.Kind == Child {
+		switch hole.Kind {
+		case Child:
 			out = binary.AppendUvarint(out, uint64(hole.Block))
-		} else {
+		case Origin:
+			out = appendBytes(out, nil)
+		default:
 			out = appendBytes(out, hole.Text)
 		}
 	}
@@ -307,6 +311,10 @@ func (d *decoder) fragment(limit int) Fragment {
 			}
 		case Given, Island, Style:
 			h.Text = d.bytes()
+		case Origin:
+			if d.number() != 0 {
+				d.failed = true
+			}
 		default:
 			d.failed = true
 		}

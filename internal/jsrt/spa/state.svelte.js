@@ -35,6 +35,9 @@ export const page = {
   get url() {
     return now.url;
   },
+  get pathname() {
+    return now.url.pathname;
+  },
   get params() {
     return now.params;
   },

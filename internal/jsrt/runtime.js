@@ -80,6 +80,10 @@ const mark = (what) => "\0" + word + what + "\0";
 const marks = new RegExp("\0" + word + "([^\0]*)\0");
 const headEnd = mark("h");
 
+// The publication origin survives HTML escaping and JSON.stringify as a token.
+// Shugo fills its value when serving or exporting.
+export const origin = `__shugo_origin_${crypto.randomUUID()}__`;
+
 // The comments Svelte writes for the browser, to hydrate the page with: a
 // static page has no use for them. Svelte 5.59 writes <!----> between texts
 // and around {@html}; <!--[-->, <!--[!-->, <!--[1-->, <!--[-1--> and
@@ -99,8 +103,10 @@ function rendered(show, options) {
   // components compiled with css="injected".
   const after = head.slice(end + headEnd.length);
   const close = after.startsWith("<title") ? after.indexOf("</title>") + "</title>".length : 0;
+  const title = after.slice(0, close);
+  if (title.includes(origin)) throw new Error("the origin from shugo cannot be used in <title>");
   const styles = after.slice(close).replace(injected, (style) => mark("s" + style));
-  return { body, head: head.slice(0, end) + styles, title: after.slice(0, close) };
+  return { body, head: head.slice(0, end) + styles, title };
 }
 
 // injected finds a <style> that Svelte writes for a component compiled with
@@ -293,7 +299,9 @@ function share(file, props) {
   // one: it shows the same only where the place gives it none, and no
   // snippet, which it would show inside the context it sets.
   if (contextual && (given.length > 0 || getAllContexts().size > 0)) return null;
-  return { name: nameOf(path, props, values, given), given };
+  const name = nameOf(path, props, values, given);
+  // The origin token changes between computations, so it cannot be in a shared block's name.
+  return name.includes(origin) ? null : { name, given };
 }
 
 // takesParameters tells whether a snippet compiled by Svelte takes
@@ -388,6 +396,9 @@ export function island(target) {
       }
       return value;
     });
+    if (serial?.includes(origin)) {
+      throw new TypeError("the origin from shugo cannot be passed to a Svelte island: pass a relative URL path instead");
+    }
     let body, head;
     try {
       ({ body, head } = target.render(JSON.parse(serial)));
@@ -429,7 +440,7 @@ export function html(value) {
 // ---------------------------------------------------------------------------
 // The module "shugo": what the code of a project asks of the framework.
 //
-//   import { query, paginate, page } from "shugo"
+//   import { query, paginate, page, origin } from "shugo"
 //
 // What they answer depends on what is being computed: present is the page or
 // shared block being computed, or the list of pages of a route. Nothing
@@ -489,6 +500,9 @@ export const page = Object.freeze({
   get url() {
     const now = pageNow("page.url");
     return (now.url ??= new URL(encodeURI(now.path), now.origin));
+  },
+  get pathname() {
+    return encodeURI(pageNow("page.pathname").path);
   },
   get params() {
     return pageNow("page.params").params;
@@ -712,7 +726,7 @@ class Run {
 // database. A use is "u", the name of the shared block and the snippets the
 // place gave it, name=1,2;other=3. A block of HTML is "b", its HTML, what it
 // gives the head and its <title>; HTML is texts and holes split by \x00, a
-// hole c3, gname, or i and the island in JSON.
+// hole c3, gname, i and the island in JSON, or o for the public origin.
 function encode(record) {
   const lines = [record.kind + "\x02" + record.key + "\x02" + record.route + "\x02" + record.top + "\x02" + record.reads.text()];
   for (const block of record.blocks) {
@@ -726,12 +740,16 @@ function encode(record) {
 }
 
 function fragmentOf(record, parts) {
-  let out = escape(parts[0]);
+  let out = fragmentText(parts[0]);
   for (let i = 1; i < parts.length; i += 2) {
     const hole = parts[i][0] === "i" ? "i" + record.islands[Number(parts[i].slice(1))] : parts[i];
-    out += "\x00" + escape(hole) + "\x00" + escape(parts[i + 1]);
+    out += "\x00" + escape(hole) + "\x00" + fragmentText(parts[i + 1]);
   }
   return out;
+}
+
+function fragmentText(text) {
+  return escape(text).replaceAll(origin, "\x00o\x00");
 }
 
 function snippetsOf(snippets) {

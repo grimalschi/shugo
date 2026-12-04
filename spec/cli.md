@@ -33,10 +33,11 @@ The directory is the site project. It defaults to the current directory.
 | `-check` | With `update`, reevaluate everything and report which pages changed despite reading no changed rows. |
 | `-since last` or `-since moment` | With `update`, call `since()` where supported, using the moment Shugo remembers for each table or the supplied moment in ISO 8601 or seconds of Unix time. By default, each selected table runs `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
-| `-dev` | With `update`, have the `shugo dev` that runs for the project take the data again into its own site, and compute what it reaches there. `_build/` stays as it is, and no build is required. See [Data of development mode](#data-of-development-mode). |
-| `-pages text` | With `status`, also list the pages whose address contains the text. `-pages /` lists every page. |
+| `-dev` | With `update`, ask the running `shugo dev` to sync data and reevaluate affected pages in `_dev/`. [Data of development mode](#data-of-development-mode) |
+| `-pages text` | With `status`, list page addresses and SPA screen patterns that contain the text. `-pages /` matches all of them. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
+| `-site origin` | Set the [publication origin](#publication-origin) in single-project `serve`, `dev`, or `export`. |
 | `-sandbox` | With single-project `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
 | `-config file` | With `serve`, read the list of built sites to serve from a JSON file. |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
@@ -56,6 +57,17 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 
 `dev` serves a site of its own, in `_dev/`, watches for changes to project sources, and asks open browser tabs to reload. It compiles there itself after a source change, so it needs no build first. An adapter-backed project needs none either: `dev` takes its data when it starts. `build`, `update`, `serve` and `export` work in `_build/`, and `dev` and `status` never write there. The [Live Reload proposal](../docs/proposals/live-reload.md) describes computing pages on request and updating open pages in place.
 
+### Publication origin
+
+Set the origin when serving or exporting a build. The same build can supply absolute URLs for several domains. An origin consists of `http://` or `https://`, a hostname, and an optional port.
+
+```sh
+shugo serve -site https://shop.example.com ./shop
+shugo export -site https://shop.example.com ./shop
+```
+
+Single-project `serve` and `dev` use their local HTTP listener address by default. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. Use `-config` with an origin per site for multi-site serving. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
+
 ### Serving multiple sites
 
 ```sh
@@ -65,7 +77,7 @@ shugo serve -config ./serve.json
 ```json
 {
   "sites": [
-    { "folder": "./shop", "site": "http://shop.example.com" },
+    { "folder": "./shop", "site": "http://shop.internal", "origin": "https://shop.example.com" },
     { "folder": "./journal", "site": "http://journal.example.net" }
   ]
 }
@@ -73,9 +85,13 @@ shugo serve -config ./serve.json
 
 Each folder must contain an existing build. Relative folders are resolved from the directory containing the configuration file. Use `-config` in place of the positional project folder. The `-sandbox` option requires single-project serving.
 
-The server uses the hostname in the HTTP `Host` header to choose a site. Each hostname must be unique, and unknown hosts receive `404`. All sites share the listener set by `-addr`. The hostnames must resolve to that listener's machine.
+The server uses the hostname in the HTTP `Host` header to choose a site. Each hostname must be unique, and unknown hosts receive `404`. All sites share the listener set by `-addr`. For direct requests, the hostname resolves to the listener's machine. A reverse proxy can send the configured hostname in `Host`.
+
+Set `origin` to the public address when it differs from the `site` used to route requests. Omit it to use `site` as the publication origin. Two hostnames can use the same build with different origins. Editing only `origin` updates publication URLs while the server runs.
 
 Shugo watches the configuration file and applies a valid replacement in one step. If the file is unavailable or a new configuration is invalid, Shugo logs the error and keeps serving the previous sites. An empty `sites` array removes every site and leaves the listener running.
+
+Shugo opens new releases independently at startup and on configuration changes. If a build cannot be opened, Shugo logs the hostname and folder and continues serving the other sites. The affected host keeps its previous release when one exists. A configured host without an active release returns `503`. To retry after repairing a build, save the configuration file again.
 
 ### Choosing a command
 
@@ -132,7 +148,14 @@ JSON includes the same counts and step durations in milliseconds.
 
 ### Errors
 
-When the build is missing, stale, or incompatible, `shugo update` exits with status `1` and writes the reason and a `shugo build` hint to standard error before running adapters. This also applies with `-json`.
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The command succeeded. |
+| `1` | The command failed, for example because a data source returned an error. |
+| `2` | Shugo rejected the command line. |
+| `3` | `shugo update` requires a current, compatible build when run without `-dev`. |
+
+A regular `shugo update` checks for a missing, stale, or incompatible build before running adapters. It writes the reason and a `shugo build` hint to standard error. The exit statuses also apply with `-json`.
 
 ```text
 $ shugo update
@@ -241,13 +264,32 @@ With `-json`, `-pages /products/` gives the products alone.
 }
 ```
 
-The answer describes the files and the data as they are when the status is requested. Nothing in it comes from an earlier state. While an error stops the site from being updated, the answer has no `pages`, because the store still holds the earlier site.
+The answer describes the files and the data as they are when the status is requested. Nothing in it comes from an earlier state. While an error stops the site from being updated, the store still holds the earlier site and the answer omits `pages` and `spaScreens`.
 
 An error in the project's files or data is given again without a new update until a file or the data changes. Any other failure, such as a JavaScript runtime that ended or a store that another command holds, is retried at the next request.
 
 `shugo status` tells how the site of development mode stands, the one in `_dev/`. While `shugo dev` runs for the project, `shugo status` asks it instead of updating the site itself. Without it, the command keeps that site itself, and takes its data as development mode does when it starts if `_dev/` has none yet. `shugo dev` gives the same answer at `/_shugo/status`, where `?pages=text` stands for `-pages text`. Before it answers, it brings the site up to date with the files and the data as they are at that moment, so a file written just before the request is included even if the watcher has not reported it yet. Sources outside the project folder count too, such as a package linked from elsewhere, which the watcher does not see. A data database put in place of the old one, as when it is restored from a copy, counts as changed data.
 
 After a code change, `shugo dev` evaluates the whole site, and the answer waits for that evaluation: about 15 seconds for 100,000 products. The [Live Reload proposal](../docs/proposals/live-reload.md) computes each page on request. With it, the list of pages would need only compilation and `getStaticPaths`.
+
+#### SPA screens
+
+With `-pages TEXT`, status also lists SPA screens whose route patterns contain `TEXT`, using a case-sensitive match. Run `shugo status -json -pages /` to read all screen patterns and their asset prefixes. The JSON field `spaScreens` is present when screens match and lists them in route order. The development status endpoint uses the same fields.
+
+```json
+{
+  "spaScreens": [
+    {
+      "file": "src/pages/admin.spa/products/[id].svelte",
+      "route": "/admin/products/[id]",
+      "spa": "/admin",
+      "assetsPrefix": "/_assets/spa/admin/"
+    }
+  ]
+}
+```
+
+Use `spa` for the base route and `assetsPrefix` for the [asset URL prefix](spas.md#asset-urls). The screen `route` keeps parameter names as written.
 
 ### Development mode
 

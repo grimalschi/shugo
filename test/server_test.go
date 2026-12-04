@@ -216,7 +216,7 @@ func TestServerSeesUpdates(t *testing.T) {
 // export writes the site into the folder out.
 func (s *site) export(out string) server.Exported {
 	s.t.Helper()
-	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out)
+	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out, "")
 	if err != nil {
 		s.t.Fatal(err)
 	}

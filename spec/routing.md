@@ -60,20 +60,20 @@ The `.ts` or `.js` module in `src/pages/` gives the site file type which is in t
 
 ```ts
 // src/pages/sitemap.xml.ts
-import { query, page } from "shugo"
+import { origin, query } from "shugo"
 
 export function GET() {
   const products = query("products").select("slug").order("slug").all()
-  const urls = products.map((p) => `<url><loc>${new URL("/products/" + p.slug, page.url)}</loc></url>`)
+  const urls = products.map((p) => `<url><loc>${origin}/products/${encodeURIComponent(p.slug)}</loc></url>`)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
 }
 ```
 
-- `GET` receives nothing and returns the file text -- the string. You cannot wait, as on the page: `async` and `Response` -- a collection error with a clue. Data are from `query`, an address from `page` of the `shugo` module: `page.url` -- the complete address of the `shugo.json` file.
+- `GET` receives no arguments and returns the file text synchronously. Read data with `query`. Import `origin` from `shugo` to write absolute site URLs. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
 - What `GET` has read from the database is tracked like a page: the file is calculated again when the lines it has read are changed. The site map above reads the addresses of goods, so the new price does not calculate it, and the new product calculates.
 - The file with the option exports `getStaticPaths` as a page.
-- The text gets into the file as it is: without the document, layouts and shielding.
+- Shugo writes the returned text and fills its authored origin placeholders. Escape interpolated XML values yourself.
 - The server responds with an extension type, as for files from `public/`: `.xml` — `text/xml`, `.json` — `application/json`, `.txt` — `text/plain`. Export writes the file under its address: `sitemap.xml`, `api/jug.json`.
 - The module without the type in the name, `data.ts`, is an assembly error: the code that is imported is put into `src/lib/` or called with `_`.
 - There are no layouts in the file.

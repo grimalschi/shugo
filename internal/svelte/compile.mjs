@@ -207,7 +207,12 @@ const inBrowser = {
 
 // What a file of an SPA cannot take from the module shugo, and why.
 const noDatabase = 'the data database of the site is not in the browser, where an SPA lives: take the data from an API with fetch';
-const notInBrowser = new Map([['query', `query reads the data database: ${noDatabase}`], ['search', `search reads the data database: ${noDatabase}`], ['paginate', 'paginate cuts lists of the data database into pages made ahead: in an SPA the number of the page comes from the address, page.url.searchParams.get("page"), and the part of the list from an API']]);
+const notInBrowser = new Map([
+  ['query', `query reads the data database: ${noDatabase}`],
+  ['search', `search reads the data database: ${noDatabase}`],
+  ['paginate', 'paginate cuts lists of the data database into pages made ahead: in an SPA the number of the page comes from the address, page.url.searchParams.get("page"), and the part of the list from an API'],
+  ['origin', 'origin is filled in when Shugo serves or exports static content. In an SPA, page.url.origin gives the current browser origin'],
+]);
 
 // The warnings of Svelte about what changes in a browser: a page of a
 // static site is rendered once, and nothing on it changes. An island is

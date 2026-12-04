@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,27 @@ import (
 	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
 )
+
+func TestCompiledAssetNames(t *testing.T) {
+	for address, want := range map[string]string{
+		"/_assets/a.css":                            "a.css",
+		"/_assets/spa/admin/app.js":                 "spa/admin/app.js",
+		"/_assets/spa/labs~2fcaf~c3~a9/logo%20.svg": "spa/labs~2fcaf~c3~a9/logo .svg",
+		"/_assets/spa/admin/":                       "",
+		"/_assets/SPA/admin/app.js":                 "",
+		"/_assets/spa/Admin/app.js":                 "",
+		"/_assets/spa/%61dmin/app.js":               "",
+		"/_assets/spa/./admin/app.js":               "",
+	} {
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := compiledAssetName(u); got != want {
+			t.Errorf("%s: got %q, want %q", address, got, want)
+		}
+	}
+}
 
 // Files are served from the folder of the site, and only from it.
 func TestFilesOfTheSite(t *testing.T) {

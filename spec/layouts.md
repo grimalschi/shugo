@@ -32,7 +32,7 @@ src/pages/
 
 Nested layouts render inside their parents, as in SvelteKit. Three layouts wrap `/docs/start`.
 
-A layout inside the folder of an SPA runs in the browser, around the screens of its folder. The layouts above the SPA wrap its document as they wrap any page. See [SPAs](spas.md#layouts-and-styles).
+A layout inside an SPA folder wraps its screens in the browser. With the site document, the server layouts above the SPA wrap its mount point. A folder SPA can provide its own `document.html` and receive the mount point directly. [SPA layouts and styles](spas.md#layouts-and-styles)
 
 ### The document
 
@@ -52,8 +52,9 @@ A layout inside the folder of an SPA runs in the browser, around the screens of 
 
 - `%shugo.body%` inserts the page wrapped in its layouts.
 - `%shugo.head%` inserts the templates' `<svelte:head>` contributions, followed by a stylesheet link.
-- Include each placeholder exactly once, with the head before the body. The build rejects missing, duplicated, or out-of-order placeholders.
-- The document is plain HTML copied verbatim. Its `lang` attribute sets the language for the whole site.
+- Include `%shugo.head%` and `%shugo.body%` exactly once each, in that order.
+- `%shugo.origin%` inserts the [publication origin](cli.md#publication-origin) wherever it appears in the literal document. For example, `<meta property="og:image" content="%shugo.origin%/social-card.png">` supplies an absolute image URL.
+- The document is plain HTML. Its `lang` attribute sets the language of the pages that use it.
 - If `src/document.html` is missing, Shugo uses the document above without the `lang` attribute.
 - Put `<html>`, `<head>`, `<body>`, and `<!doctype>` in the document. The build rejects them in layouts, pages, and other components.
 - The build rejects `src/app.html` and `src/site.html`. Rename such a file to `src/document.html`, or remove it if the project has that one too.

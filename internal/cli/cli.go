@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -71,11 +72,12 @@ The folder is the project; without it, the current one. Options:
                  same as POST /_shugo/update at the address of dev
   -pages TEXT    with status: list the pages whose address contains TEXT as
                  well, with the file of every route, how many pages it has
-                 and the first 100 of them; -pages / lists every page
+                 and the first 100 of them, plus matching SPA screen patterns
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
   -config FILE   with serve: read the sites and their addresses from a JSON file
+  -site ORIGIN   public HTTP or HTTPS origin for single-project serve, dev and export
   -sandbox       with single-project serve: restrict filesystem access with Linux Landlock
   -out FOLDER    where export writes (default _build/dist in the project)
 `
@@ -87,15 +89,18 @@ const Store = store.Filename
 var options = map[string][]string{
 	"build":  {"json", "runtime"},
 	"update": {"json", "check", "runtime", "since", "table", "dev"},
-	"serve":  {"addr", "config", "sandbox"},
-	"export": {"json", "out"},
-	"dev":    {"addr", "runtime"},
+	"serve":  {"addr", "config", "sandbox", "site"},
+	"export": {"json", "out", "site"},
+	"dev":    {"addr", "runtime", "site"},
 	"status": {"json", "pages", "runtime"},
 	"check":  {"runtime"},
 }
 
 // errShown ends a command whose output has told what went wrong.
 var errShown = errors.New("told in the output")
+
+// errBuildRequired marks an update that needs a new build.
+var errBuildRequired = errors.New("Run `shugo build` for this project")
 
 // Main runs the command and returns its exit status.
 func Main(arguments []string, stdout, stderr io.Writer) int {
@@ -123,6 +128,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.BoolVar(&c.sandbox, "sandbox", false, "")
 	flags.StringVar(&c.config, "config", "", "")
+	flags.StringVar(&c.origin, "site", "", "")
 	flags.StringVar(&c.out, "out", "", "")
 	flags.StringVar(&c.runtime, "runtime", "", "")
 	pages := flags.String("pages", "", "")
@@ -160,21 +166,35 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	// An option the command does not use is a mistake, not a wish to ignore.
 	allowed := options[arguments[0]]
 	var stray []string
-	var hasConfig bool
+	var hasConfig, hasSite bool
 	flags.Visit(func(f *flag.Flag) {
 		if !slices.Contains(allowed, f.Name) {
 			stray = append(stray, "-"+f.Name)
 		}
-		if f.Name == "pages" {
+		switch f.Name {
+		case "pages":
 			c.pages = pages // given, even if empty
-		}
-		if f.Name == "config" {
+		case "config":
 			hasConfig = true
+		case "site":
+			hasSite = true
 		}
 	})
 	if len(stray) > 0 {
 		fmt.Fprintf(stderr, "shugo %s does not take %s\n", arguments[0], strings.Join(stray, ", "))
 		return 2
+	}
+	if hasSite {
+		if hasConfig {
+			fmt.Fprintln(stderr, "shugo serve cannot use -site with -config")
+			return 2
+		}
+		origin, err := server.ParseOrigin(c.origin)
+		if err != nil {
+			fmt.Fprintf(stderr, "shugo %s -site: %s\n", arguments[0], err)
+			return 2
+		}
+		c.origin = origin
 	}
 	open := project.Open
 	if arguments[0] == "serve" {
@@ -206,6 +226,9 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		if !errors.Is(err, errShown) {
 			c.report(err)
 		}
+		if errors.Is(err, errBuildRequired) {
+			return 3
+		}
 		return 1
 	}
 	return 0
@@ -221,6 +244,7 @@ type command struct {
 	addr, out      string
 	sandbox        bool
 	config         string
+	origin         string
 	runtime        string
 	// quiet keeps the warnings of an update from being printed: status
 	// tells them in its answer.
@@ -397,7 +421,7 @@ func (c *command) openUpdate(buildID string) (*store.Store, error) {
 }
 
 func buildRequired(err error) error {
-	return fmt.Errorf("%w. Run `shugo build` for this project", err)
+	return fmt.Errorf("%w. %w", err, errBuildRequired)
 }
 
 // lock holds the project for one build or update: a command that starts while
@@ -586,6 +610,7 @@ func (c *command) serve() error {
 	if err != nil {
 		return err
 	}
+	s.Origin = c.servedOrigin(listener.Addr())
 	return http.Serve(listener, s)
 }
 
@@ -647,6 +672,18 @@ func (c *command) listen() (net.Listener, error) {
 	return listener, nil
 }
 
+func (c *command) servedOrigin(address net.Addr) string {
+	if c.origin != "" {
+		return c.origin
+	}
+	host, port, _ := net.SplitHostPort(address.String())
+	requested, _, _ := net.SplitHostPort(c.addr)
+	if strings.EqualFold(requested, "localhost") || net.ParseIP(host).IsUnspecified() {
+		host = "localhost"
+	}
+	return (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, port)}).String()
+}
+
 // export writes the site as files.
 func (c *command) export() error {
 	st, err := c.open()
@@ -659,7 +696,7 @@ func (c *command) export() error {
 		out = c.project.Out("dist")
 	}
 	started := time.Now()
-	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Out(compile.Assets), out)
+	done, err := server.Export(server.NewPages(st), c.project.Path(project.Public), c.project.Out(compile.Assets), out, c.origin)
 	if err != nil {
 		return err
 	}

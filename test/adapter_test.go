@@ -212,7 +212,7 @@ func TestAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.write("-- src/pages/index.svelte --\n<h1>Shop</h1>")
-	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+	if out, errs, status := shugo(t, "update", s.root); status != 3 || !strings.Contains(errs, "shugo build") {
 		t.Fatalf("update after a page change: %d\n%s\n%s", status, out, errs)
 	}
 	if _, errs, status := shugo(t, "build", s.root); status != 0 || !strings.Contains(errs, "settings: its file is gone, and so is the table") {
@@ -313,7 +313,7 @@ func TestUpdateRejectsUnusableBuildBeforeSync(t *testing.T) {
 export function all() {
   return [{ id: 1, name: "New shop", open: true }]
 }`)
-			if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+			if out, errs, status := shugo(t, "update", s.root); status != 3 || !strings.Contains(errs, "shugo build") {
 				t.Fatalf("update: %d\n%s\n%s", status, out, errs)
 			}
 			published, err := sql.Open("sqlite", "file:"+filepath.Join(s.root, "_build", "store.db"))
@@ -356,7 +356,7 @@ func TestAdapterMistakes(t *testing.T) {
 	mistake := func(want string, arguments ...string) {
 		t.Helper()
 		out, errs, status := shugo(t, append([]string{"update"}, append(arguments, s.root)...)...)
-		if status == 0 || !strings.Contains(errs, want) {
+		if status != 1 || !strings.Contains(errs, want) {
 			t.Errorf("shugo update %v: %d\n%s\n%s", arguments, status, out, errs)
 		}
 	}
@@ -364,6 +364,8 @@ func TestAdapterMistakes(t *testing.T) {
 	mistake("-since yesterday: say last", "-since", "yesterday")
 
 	settings := "-- data/shop/settings.table.ts --\n"
+	s.write(settings + `export function all() { throw new Error("source unavailable") }`)
+	mistake("source unavailable", "-json")
 	s.write(settings + "export function all() { return [{ id: 1 }] }\nexport function sinse() { return [] }")
 	mistake("data/shop/settings.table.ts exports sinse: a table exports all() and since(moment) only")
 	s.write(settings + "export function all() { return [{ id: 1 }] }\nexport function since() { return [] }")

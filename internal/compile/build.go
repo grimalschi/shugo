@@ -42,6 +42,12 @@ const (
 // AssetsURL is where the files of the Assets folder are published.
 const AssetsURL = "/_assets/"
 
+// SPAAssetsDir and SPAAssetsURL hold the independent asset sets of SPAs.
+const (
+	SPAAssetsDir = "spa"
+	SPAAssetsURL = AssetsURL + SPAAssetsDir + "/"
+)
+
 // searchModule is the framework's module of searches; a project takes
 // search from the module shugo.
 const searchModule = "shugo:search"
@@ -155,7 +161,7 @@ func Build(p *project.Project) (*Result, error) {
 		site.Files = append(site.Files, skeleton.File{Path: one.Path})
 	}
 
-	sheets, err := b.sheets(append([][]style{bundled.styles}, b.spaStyles(routes, inBrowser, bundled)...))
+	sheets, err := b.sheets(append([]styleSet{{styles: bundled.styles}}, b.spaStyles(routes, inBrowser, bundled)...))
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +187,11 @@ func Build(p *project.Project) (*Result, error) {
 			if err := writeHashedFile(file.Path, file.Contents); err != nil {
 				return nil, err
 			}
-			site.Assets = append(site.Assets, filepath.Base(file.Path))
+			name, err := filepath.Rel(assets, file.Path)
+			if err != nil {
+				return nil, err
+			}
+			site.Assets = append(site.Assets, filepath.ToSlash(name))
 		}
 		site.Assets = append(site.Assets, inBrowser.sheets...)
 		bundled.files = append(bundled.files, inBrowser.files...)
@@ -297,8 +307,9 @@ type sources struct {
 // manager in every project; 6 bundles the packages of npm with the code; 7
 // takes Svelte from its package, which the package shugo depends on; 8 reads
 // the document from src/document.html; 9 has SPAs, and takes into the code
-// of the pages what they show alone.
-const sourcesRevision = 9
+// of the pages what they show alone; 15 lets projects use the publication
+// origin in their output. Revision 16 isolates each SPA's assets.
+const sourcesRevision = 16
 
 // packageFiles tell which packages of npm the project has. The packages
 // that the code of the site imports are bundled with it, and their files
@@ -315,6 +326,11 @@ func (b *builder) sources(bundled []string) sources {
 		out.Files[unit.path] = digest([]byte(unit.source))
 	}
 	out.Files[project.Document] = b.document
+	for _, spa := range b.spas {
+		if spa.below {
+			out.Files[spa.documentPath()] = spa.document
+		}
+	}
 	// A file that would be taken for the document is not there: one that
 	// comes to be is a change, for the build to tell of it.
 	for _, stray := range strays {
@@ -860,8 +876,8 @@ func (b *builder) serverOptions(entry string, islands *islandOutput, spas *spaOu
 				contents = islands.eval
 			default:
 				id, err := strconv.Atoi(strings.TrimPrefix(args.Path, spaDocument))
-				if at := id - len(b.paths) - len(b.modules); err == nil && spas != nil && at >= 0 && at < len(spas.places) {
-					contents = spaModule(id, spas.places[at])
+				if at := id - len(b.paths) - len(b.modules); err == nil && spas != nil && at >= 0 && at < len(spas.bundles) {
+					contents = spaModule(id, spas.bundles[at].place)
 					break
 				}
 				return api.OnLoadResult{}, fmt.Errorf(`there is no module %s: a project imports from "shugo"`, args.Path)
@@ -1196,7 +1212,7 @@ const shugoModule = "shugo:module"
 
 // shugoExports is the module shugo: what the code of a project imports. Its
 // types are npm/shugo/index.d.ts, which the package shugo gives a project.
-const shugoExports = "export { query, paginate, page } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
+const shugoExports = "export { query, paginate, page, origin } from \"shugo:runtime\";\nexport { search } from \"shugo:search\";"
 
 // svelteServer is svelte/internal/server as the code Svelte compiled takes it.
 const svelteServer = "shugo:svelte-server"
