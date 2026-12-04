@@ -22,9 +22,9 @@ import (
 	"github.com/grimalschi/shugo/internal/server"
 )
 
-// dev brings the site up to date the way `shugo update` does, shows it, and
-// brings it up to date again whenever a file of the project changes: a
-// change of the project compiles it again and computes every page, a change
+// dev brings the site up to date, shows it, and brings it up to date again
+// whenever a file of the project changes. A change of the project compiles
+// it again and computes every page. A change
 // of the data computes only what read the rows that changed. Pages open in
 // a browser reload themselves. At statusPath it answers how the site
 // stands, as `shugo status` tells it, once the site is up to date with the

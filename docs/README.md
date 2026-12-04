@@ -9,7 +9,7 @@ Each document can cover accepted decisions, implemented behavior awaiting approv
 | [Build pipeline](build-pipeline.md) | Compilation, evaluation, and serving, with the inputs and outputs of each stage |
 | [Blocks and incremental updates](blocks.md) | How the store represents pages and how data changes reach their readers |
 | [Change tracking](change-tracking.md) | How Shugo identifies changes and reevaluates the affected content, with experiments and benchmarks |
-| [Data adapter](data-adapter.md) | How `shugo update` takes the data of the tables of `data/` and writes only what differs |
+| [Data adapter](data-adapter.md) | How `shugo build` and `shugo update` sync the tables of `data/` and write the rows that differ |
 | [Storage](storage.md) | Tables, page records, and deletion |
 | [Runtime](runtime.md) | Serving pages from the store, exporting files, and development mode |
 | [Runtime in a sandbox](runtime-sandbox.md) | Hosting projects that are not trusted: what runs in the sandbox and what outside, and the host's rules |

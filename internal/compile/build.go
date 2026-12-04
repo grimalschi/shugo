@@ -390,47 +390,62 @@ func hashFile(path string) string {
 	return digest(data)
 }
 
-// Changed tells whether the sources of the project are not what it was
-// compiled from: a template or a module among the pages was added or
-// removed, or a file that went into the bundle has other content. Then the
-// compiled project is out of date, and computing it again would show the
-// old code.
+var (
+	ErrUncompiled   = errors.New("the project has no compiled source manifest")
+	ErrIncompatible = errors.New("the compiled source manifest is incompatible with this version of Shugo")
+	ErrOutdated     = errors.New("the project has changed since it was compiled")
+)
+
+// Changed tells whether the project needs compilation. Development commands
+// rebuild for any of the conditions that Check reports.
 func Changed(p *project.Project) (bool, error) {
+	err := Check(p)
+	switch err {
+	case ErrUncompiled, ErrIncompatible, ErrOutdated:
+		return true, nil
+	default:
+		return false, err
+	}
+}
+
+// Check verifies that a compiled project matches its inputs and this version
+// of Shugo.
+func Check(p *project.Project) error {
 	data, err := os.ReadFile(p.Path(project.Output, Sources))
 	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
+		return ErrUncompiled
 	} else if err != nil {
-		return false, err
+		return err
 	}
 	var compiled sources
 	if err := json.Unmarshal(data, &compiled); err != nil || compiled.Format != skeleton.Version ||
 		compiled.Svelte != svelte.Version || compiled.Revision != sourcesRevision {
-		return true, nil
+		return ErrIncompatible
 	}
 	templates, err := p.Templates()
 	if err != nil {
-		return false, err
+		return err
 	}
 	modules, err := p.PageModules()
 	if err != nil {
-		return false, err
+		return err
 	}
 	spas, err := p.Spas()
 	if err != nil {
-		return false, err
+		return err
 	}
 	same := func(a, b project.Spa) bool {
 		return a.Path == b.Path && slices.Equal(a.Files, b.Files) && slices.Equal(a.Modules, b.Modules)
 	}
 	if !slices.Equal(templates, compiled.Templates) || !slices.Equal(modules, compiled.Modules) || !slices.EqualFunc(spas, compiled.Spas, same) {
-		return true, nil
+		return ErrOutdated
 	}
 	beside, err := besideSpas(p, compiled.Below)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !slices.Equal(beside, compiled.Beside) {
-		return true, nil
+		return ErrOutdated
 	}
 	// The files are read several at once: a package of icons brings
 	// thousands.
@@ -455,7 +470,10 @@ func Changed(p *project.Project) (bool, error) {
 	}
 	close(files)
 	group.Wait()
-	return differ.Load(), nil
+	if differ.Load() {
+		return ErrOutdated
+	}
+	return nil
 }
 
 func digest(parts ...[]byte) string {

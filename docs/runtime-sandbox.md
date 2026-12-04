@@ -61,5 +61,5 @@ The kernel must enable Landlock ABI 3 or later. ABI 3 first appeared in Linux 6.
 
 Deployment will be handled in a separate branch. The following questions remain open.
 
-1. Should Creai run `update` for every site between stopping and starting `serve` when the store format changes? The new `serve` needs stores in the new format, and rebuilding one takes 2–40 s.
+1. Should Creai run `shugo build` for every site between stopping and starting `serve` when the store format changes? The new `serve` needs stores in the new format, and rebuilding one takes 2–40 s.
 2. What network access and time, memory, and disk limits should Creai give a sandbox? Host networking let a sandbox reach a service on the host's loopback address. Packages installed as hard links let a write in one project change the package in another. Installing packages inside each sandbox was proposed to avoid that sharing.

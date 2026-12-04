@@ -126,7 +126,13 @@ type Options struct {
 	// Check computes every page and shared block too, and reports those
 	// that came out different although no row they read has changed.
 	Check bool
+	// RequireBuild rejects records from a different build instead of
+	// replacing them with the result of a full computation.
+	RequireBuild bool
 }
+
+// ErrBuildMismatch tells that the store has no records for the compiled site.
+var ErrBuildMismatch = errors.New("the site store does not match the compiled project")
 
 // Run brings the store up to date with the project. If it fails, the store
 // stays as it was.
@@ -182,6 +188,9 @@ func run(p *project.Project, compiled *compile.Result, st *store.Store, options 
 	kept, err := u.BuildID()
 	if err != nil {
 		return nil, err
+	}
+	if options.RequireBuild && kept != compiled.ID {
+		return nil, ErrBuildMismatch
 	}
 	if kept != compiled.ID && kept != "" {
 		// Records name templates by their numbers in the compiled project,

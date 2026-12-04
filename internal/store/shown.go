@@ -33,7 +33,7 @@ const patience = 2 * time.Second
 var ErrBusy = errors.New("the store is being written")
 
 // errFormat tells that a store is not one of this version of Shugo.
-var errFormat = errors.New("the store was made by another version of Shugo, or by something else: run `shugo update` with this one")
+var errFormat = errors.New("the site store has an incompatible format")
 
 // shown is a store that is shown.
 type shown struct {
@@ -191,7 +191,7 @@ func checkSchema(entries []onlyread.Entry) error {
 		return ownSchemaErr
 	}
 	if !slices.Equal(schemaLines(entries), ownSchema) {
-		return errFormat
+		return fmt.Errorf("%w; run `shugo build` with this version of Shugo", errFormat)
 	}
 	return nil
 }
