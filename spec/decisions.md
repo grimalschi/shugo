@@ -2,6 +2,8 @@
 
 Here is written what is decided without direct confirmation of the author of the project: where the answer was “don’t know”, “decision” or question before. Every decision has a reason. After approval, the decision is transferred to the “Decision” section of its document, after refusal redone. The numbers don’t change so that the links don’t break; every decision above tells you what happened to it.
 
+The [current CLI decisions](cli.md#decisions) supersede earlier entries that describe `shugo update` compiling the site or `shugo build` using an adapter database without syncing first.
+
 Decisions 1–27 taken during the assembly of the first version, 28–35 when switching to syntax Svelte 21 November 2026 years, 36–38 — 22 November 2026 The year when the shell appeared `src/site.html` Files are not HTML, 39 When there is only one search, 40–48 — the same time when the templates began to compile and render themselves Svelte, 49–53 — then, according to the author's answers to questions about documents, 54–55 then, according to the answers about the packages npm and the waiting, 56–57 — 23 November 2026 The year when Shugo the Slippery Pack npm, and Svelte his dependence, 58–59 — the same day, when pages began to show the components of packages, 60 — the same day, when the build began to warn of what works only in a browser, 61 — the same day, when `shugo status` began to tell how a site stands, 62 — 24 November 2026, when the document got its name, 63 — the same day, when a section of the site could live in the browser alone.
 
 ## 1. Data loading and expression are counted together, Go compares the result

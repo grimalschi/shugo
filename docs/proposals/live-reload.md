@@ -41,10 +41,10 @@ The model in one sentence: development mode keeps its work warm and redoes only 
 
 ## Like now
 
-`shugo dev` is `shugo update`, a server, and a watcher together:
+`shugo dev` watches project files and serves the site as it changes.
 
 1. It watches every file of the project but `_build/`, `node_modules/`, and hidden ones. After a change it waits 80 ms, since editors write a file in several steps.
-2. It does what `shugo update` does. A change of the code compiles the whole project and computes every page. A change of the data computes what read the changed rows. A change of other files, such as those of `public/`, computes nothing.
+2. A change of the code compiles the whole project and computes every page. A change of the data computes what read the changed rows. A change of other files, such as those of `public/`, computes nothing.
 3. Every page gets a short script after `%shugo.body%`. It listens on `/_shugo/live` with `EventSource` and calls `location.reload()` at the server's word.
 4. After every successful update, every open page reloads.
 5. A mistake does not stop development. It is printed in the terminal, and the server shows the last good site until the next change. Since November 23, 2026, editors and agents read the mistake at its place from `shugo status` and `/_shugo/status` ([Status](../../spec/cli.md#status)).

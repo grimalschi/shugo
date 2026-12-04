@@ -6,7 +6,7 @@ A `*.island.svelte` component is an island. Svelte hydrates it in the browser. F
 
 Use `src/pages/admin.spa/` for a browser-rendered section and `src/pages/login.spa.svelte` for a browser-rendered page. Shugo serves the section's screens from one HTML document. [SPAs](spec/spas.md)
 
-Site data lives in a project SQLite database. The folder `data/`, beside `src/`, syncs it: every file there named `*.table.ts` is a table that reads a source, such as a CMS, an API, or files, and `shugo update` writes the rows that differ into `_build/data.db`. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
+Site data lives in a project SQLite database. Each `*.table.ts` or `*.table.js` file in `data/` reads a source such as a CMS, an API, or local files. `shugo build` and `shugo update` sync these tables and write the rows that differ into `_build/data.db` by default. Pages read the database through `query` from the `shugo` module during evaluation. A Go server serves each request by assembling HTML that Shugo has already generated.
 
 The [specification](spec/README.md) covers project authoring, accepted decisions, and open questions. The [architecture docs](docs/README.md) describe the internals, and [proposals](docs/proposals/README.md) track potential changes.
 
@@ -27,9 +27,9 @@ Project database ◄────────────────────
                                          └──► Export: files for changed pages
 ```
 
-1. **Compilation.** The Svelte compiler compiles templates for Bun or Node. The `shugo` package pins the Svelte version. Shugo wraps each component to decide whether to render it inline or as a shared block. It compiles islands for both browser and server. Shugo turns the server build of a request-bound island into an SSR program that Go can execute. The compiler bundles SPA screens for the browser.
+1. **Compilation.** `shugo build` syncs all adapter tables before compilation. The Svelte compiler compiles templates for Bun or Node. The `shugo` package pins the Svelte version. Shugo wraps each component to decide whether to render it inline or as a shared block. It compiles islands for both browser and server. Shugo turns the server build of a request-bound island into an SSR program that Go can execute. The compiler bundles SPA screens for the browser.
 2. **Evaluation.** Page database queries return synchronously. Shugo tracks which columns the page, its template, and its components or functions read from each result row. A component with simple props that depends on neither the page nor its placement is rendered once per prop combination and stored in a separate record. Layouts are stored separately too. Page records contain placeholders where those blocks belong. JavaScript splits the HTML at these boundaries and strips hydration markers. Go compares the results with the store and writes the changes.
-3. **Updates.** `shugo update` first calls the tables of `data/`: all their rows, or with `-since last` the rows changed since the last update. It writes the rows that differ in one transaction; rows a table yields one at a time are written as they come, so a gigabyte syncs on Bun in under 90 MB a process. Database triggers log changed rows. `shugo update` reads the log, looks up which pages and shared blocks read the changed columns of those rows, and reevaluates them. See [Data adapter](docs/data-adapter.md).
+3. **Updates.** `shugo update` requires a current build. It calls the tables of `data/` for all their rows, or with `-since last` for the rows changed since the last sync where supported. It writes the rows that differ in one transaction. A table can yield rows one at a time, so a gigabyte syncs on Bun in under 90 MB a process. Database triggers log changed rows. `shugo update` reads the log, looks up which pages and shared blocks read the changed columns of those rows, and reevaluates them. See [Data adapter](docs/data-adapter.md).
 4. **Serving.** Go reads a page and its shared blocks from the same store snapshot and assembles their HTML. For an island bound to search with `request:`, Go reads the search index from that snapshot and feeds the results for the request URL into the precompiled SSR program.
 5. **Export.** `shugo export` writes the site to disk. Subsequent exports write pages whose HTML changed and remove files for deleted pages.
 
@@ -45,10 +45,17 @@ bin/shugo dev examples/basic          # http://localhost:4321
 
 ```sh
 bin/shugo build examples/basic        # compile and evaluate all pages
-bin/shugo update examples/basic       # reevaluate pages and blocks affected by changes
 bin/shugo serve examples/basic        # serve the site
 bin/shugo export examples/basic       # write files to examples/basic/_build/dist
 bin/shugo status examples/basic       # report errors and warnings; -pages / lists every page
+```
+
+For a site with adapter tables, use `build` for the first build or after changing the site code. Use `update` after changing the data source to refresh an existing build.
+
+```sh
+bin/shugo build examples/search       # fetch all adapter rows and build the site
+# Change examples/search/data/products.json, then run the update.
+bin/shugo update examples/search
 ```
 
 Once the npm packages are published, a site project can run `bun add shugo` and then `bunx shugo build`. The package includes types for the `shugo` module. The project's `tsconfig.json` can be as short as `{ "extends": "shugo/tsconfig.json" }`. Build the packages with `go run npm/make.go -version 0.1.0`. The [command-line reference](spec/cli.md) covers the package layout and installation.
@@ -102,4 +109,4 @@ The catalog benchmark ran with Bun on eight cores on November 22, 2026. The shop
 
 After 21 data changes, the incrementally updated export matched a clean build byte for byte. The [catalog benchmark](examples/catalog/README.md) has the full results.
 
-Since November 23, 2026, the benchmark takes its data from the shop's own database through `data/`. The first update synced 950,692 rows in 5.6 s. After a price change, `shugo update -since last` synced in 100 ms and computed in 30 ms, 140 ms for the whole command. The same 21 changes computed the same pages, and the export again matched a clean build file for file.
+In the November 23, 2026 benchmark, Shugo took its data from the shop's own database through `data/`. The initial sync loaded 950,692 rows in 5.6 s. After a price change, `shugo update -since last` synced in 100 ms and computed in 30 ms, 140 ms for the whole command. The same 21 changes computed the same pages, and the export again matched a clean build file for file.

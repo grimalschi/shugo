@@ -63,7 +63,16 @@ func TestCommands(t *testing.T) {
 		t.Errorf("the exported page: %s", html)
 	}
 
-	for _, wrong := range [][]string{{"nonsense"}, {"build", "a", "b"}, {"build", "-nonsense"}, {"export", "-check"}, {"serve", "-out", "x"}} {
+	for _, wrong := range [][]string{
+		{"nonsense"},
+		{"build", "a", "b"},
+		{"build", "-nonsense"},
+		{"build", "-sync"},
+		{"build", "-since", "last"},
+		{"build", "-table", "products"},
+		{"export", "-check"},
+		{"serve", "-out", "x"},
+	} {
 		if _, _, status := shugo(t, wrong...); status != 2 {
 			t.Errorf("shugo %v: status %d", wrong, status)
 		}
@@ -84,10 +93,38 @@ func TestCommandShowsTheMistake(t *testing.T) {
 	}
 }
 
-// Data that is imported, not read, is a part of the compiled project. An
-// update notices that the project has changed and compiles it again, so the
-// site never shows data that is out of date.
-func TestUpdateCompilesAChangedProject(t *testing.T) {
+func TestUpdateRequiresAnExistingBuild(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		table string
+	}{
+		{name: "plain project"},
+		{name: "project with a table", table: `-- data/items.table.ts --
+import { writeFileSync } from "node:fs"
+export function all() {
+  writeFileSync("adapter-ran", "yes")
+  return [{ id: 1 }]
+}
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := &site{t: t, root: t.TempDir()}
+			s.write("-- src/pages/index.svelte --\n<p>hi</p>\n" + test.table)
+			if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+				t.Fatalf("update before a build: %d\n%s\n%s", status, out, errs)
+			}
+			for _, name := range []string{"_build/sources.json", "_build/site.json", "_build/eval.mjs", "_build/store.db", "_build/data.db", "adapter-ran"} {
+				if _, err := os.Stat(filepath.Join(s.root, name)); !os.IsNotExist(err) {
+					t.Errorf("expected %s to be absent after update, got %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// An imported file is part of the compiled project. Changing it requires
+// an explicit build before the new content is published.
+func TestUpdateRequiresBuildAfterSourceChanges(t *testing.T) {
 	s := newSite(t, `
 -- data/items.json --
 ["a"]
@@ -104,21 +141,32 @@ import { getItems } from "@/lib/data"
 	if out, errs, status := shugo(t, "build", s.root); status != 0 {
 		t.Fatalf("build: %s %s", out, errs)
 	}
-	if out, errs, _ := shugo(t, "update", s.root); !strings.Contains(out, "nothing has changed") || strings.Contains(errs, "compiling") {
-		t.Errorf("an update with nothing new: %s %s", out, errs)
+	if out, errs, status := shugo(t, "update", s.root); status != 0 || !strings.Contains(out, "nothing has changed") || strings.Contains(errs, "compiling") {
+		t.Errorf("an update with nothing new: %d\n%s\n%s", status, out, errs)
 	}
 	s.write("-- data/items.json --\n[\"b\"]")
-	out, errs, status := shugo(t, "update", s.root)
-	if status != 0 || !strings.Contains(errs, "the project has changed since it was compiled") {
+	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
 		t.Fatalf("update: %d\n%s\n%s", status, out, errs)
 	}
-	shugo(t, "export", s.root)
-	if html := s.read("_build/dist/index.html"); html != "<p>b</p>" {
-		t.Errorf("the page: %s", html)
+	exportedPage := func() string {
+		t.Helper()
+		if out, errs, status := shugo(t, "export", s.root); status != 0 {
+			t.Fatalf("export: %d\n%s\n%s", status, out, errs)
+		}
+		return s.read("_build/dist/index.html")
+	}
+	if html := exportedPage(); html != "<p>a</p>" {
+		t.Errorf("the page after a refused update: %s", html)
+	}
+	if out, errs, status := shugo(t, "build", s.root); status != 0 {
+		t.Fatalf("build: %d\n%s\n%s", status, out, errs)
+	}
+	if html := exportedPage(); html != "<p>b</p>" {
+		t.Errorf("the page after a build: %s", html)
 	}
 	// A new template is a change of the project too.
 	s.write("-- src/pages/more.svelte --\n<p>more</p>")
-	if _, errs, _ := shugo(t, "update", s.root); !strings.Contains(errs, "the project has changed") {
-		t.Errorf("an update after a new page: %s", errs)
+	if out, errs, status := shugo(t, "update", s.root); status != 1 || !strings.Contains(errs, "shugo build") {
+		t.Errorf("an update after a new page: %d\n%s\n%s", status, out, errs)
 	}
 }

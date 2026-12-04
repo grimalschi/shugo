@@ -6,12 +6,12 @@ Today any program fills the project database with plain SQL, as the catalog stan
 
 ## Decisions
 
-The decisions of the author of the project, 23 November 2026:
+The decisions of the author of the project, 23 November 2026, describe the original commands. The current `shugo build` syncs all adapter tables before compiling, and `shugo update` requires an existing compatible build. See the [command-line reference](../../spec/cli.md#choosing-a-command).
 
 - **A stage of its own.** Data gets into the project database in a stage of its own, and pages only read it with `query`. Templates do not fetch from sources: updates would then come from many places in formats that would have to agree, pages would not show one state of the data, and every page would send its own request to the source.
 - **No long-lived process.** Shugo has no process that lives on to receive requests and write the database: such a process is open to the internet with the keys of the source and the right to write the data, and it defeats serverless hosting. A sync runs, finishes and exits.
 - **The sync code does not touch the database.** The database belongs to Shugo, and its layout may change. Shugo calls the code and writes what the code returns.
-- **Two contours, two folders.** The site and the sync of its data are two contours: `src/` is the site, which is compiled, computed and goes to Go; `data/`, beside it at the root of the project, holds the tables, which only `shugo update` runs, in a process of their own.
+- **Two contours, two folders.** The site and the sync of its data are two contours: `src/` is the site, which is compiled, computed and goes to Go; `data/`, beside it at the root of the project, holds the tables, which the original `shugo update` ran in a process of their own.
 - **A table is marked.** A file of `data/` whose name ends with `.table.ts` or `.table.js` is a table named after it, at any depth, as `.island.svelte` marks an island: `data/products.table.ts` is the table `products`. Everything else in `data/` is the tables' own: the code they share, under any name, and the files they read, beside them; folders group them as the project likes. Two files of one table are an error. Two tables that come from one request share a module, which runs once per update. A JSON file beside its table is imported, and an update reads it anew, since it bundles the tables every time.
 - **The database is Shugo's.** A project with tables keeps its data database in `_build/data.db`, as it keeps the store. The setting `data` of `shugo.json` is called `database` and names a database that another program writes; the old name is an error that says so.
 - **`all` and `since`.** A file exports two functions. `all()` returns all the rows of the table and is required. `since(moment)` returns only the rows changed after `moment`, a `Date`, and is optional. Every row has an `id`. A file that exports anything else but types is an error, so that a misspelt `sinse` does not pass unnoticed.
@@ -21,16 +21,16 @@ The decisions of the author of the project, 23 November 2026:
 - **No `created_at`.** Shugo tells a new row by its `id`, and creating a record sets its `updated_at`. A function may still return `created_at` as an ordinary field for pages that show it.
 - **Where the moment comes from.** With `-since last` it is the latest `updated_at` or `deleted_at` that the table has returned, less a minute. It is read by the clock of the source, so the clocks of the source and of the server need not agree, and a row that comes again unchanged changes nothing. `since()` filters in its own request to the source: `updated_at > moment`, and also `deleted_at > moment` when deleting a record does not change its `updated_at`.
 - **No schema.** Shugo reads the kind of every column from the values, and a column whose values are of different kinds stops the update. The types of `query` are the rows that `all()` gives, without `deleted_at`. TypeScript cannot list the files of a folder, so Shugo writes these types into a small file of its own, a line per table, and keeps it current in `update`, `dev` and `check`. A function may still check the answer of its source with a schema library.
-- **A file gone, its table gone.** When a file of `data/` is removed, its table goes at the next update, as a page goes with its file. Tables that something else writes are not touched.
+- **Removed adapter files.** When at least one adapter table remains, the next `shugo build` or `shugo update` without `-table` drops the tables whose adapter files were removed. Only tables registered by the adapter are eligible for removal.
 
 The command:
 
-- **`shugo update` syncs, in full.** In a project with tables in `data/`, `shugo update` first calls `all()` of every table: every table gets all its rows, and a row that is not in the list is removed. Then it computes again what read the changed rows. Without tables it works as before, from the journal of the database.
+- **`shugo update` syncs all tables by default.** After verifying that the build is current and compatible, a plain `shugo update` calls `all()` on every adapter table. Shugo removes rows absent from the returned list and reevaluates the content that read changed data. A project without adapters uses the existing database journal.
 - **`-since` asks for changes.** `shugo update -since last` calls `since()` of every table that has it, with the moment Shugo remembers for the table; a table without `since()`, or one that was never synced, gets `all()`. A moment, `-since 2026-11-23T12:00:00Z` or `-since 1795435200` in seconds of Unix time, is given as it is: for repairs, such as reading the products of the last day again.
 - **`-table` chooses the tables.** `shugo update -table products` syncs only the table of `data/products.table.ts`; several tables are given with commas, `-table products,categories`, or by repeating the option. The other tables are not touched. A name without a file in `data/` is an error that lists the tables there.
-- **`shugo build` and `shugo dev` do not touch the sources.** `shugo build` compiles the project and computes the whole site from the database as it is: after a change of the code, or without the network and the keys of the sources. `shugo dev` sees the data database change after an update and computes the pages again.
-- **A source that answered with nothing does not empty a table.** An `all()` that would remove more than ten rows and more than half of its table stops the update before anything is written, and the site stays as it was: a source that answered with nothing, or with its first page only, is likelier than one that lost its records. `-allow-removal` lets such a removal through. Rows that `since()` gives with `deleted_at` are removed without the check. *Made with the sync, and kept as it was by the author of the project the same day.*
-- **When to sync is decided outside Shugo.** Shugo has no timers or schedules: cron, CI, a receiver of webhooks or a person runs `shugo update`. Two updates do not run at once: the second waits for the first.
+- **Build originally used the stored database.** The November 23 design let `shugo build` compile the project without access to adapter sources. The current `shugo build` calls `all()` on every adapter table first. `shugo dev` and `shugo status` use the existing database.
+- **Large removals require `-allow-removal`.** An `all()` that would remove more than ten rows and more than half of its table rolls back the sync unless `-allow-removal` is set on `shugo build` or `shugo update`. Rows that `since()` gives with `deleted_at` are removed without the check. *Made with the sync, and kept as it was by the author of the project the same day.*
+- **When to sync is decided outside Shugo.** Cron, CI, a webhook receiver, or a person runs `shugo update`. A build or update waits for any build or update already running for the project.
 
 *How the day went. The adapter was first the file `src/data.ts`: every function it exported was a table, and a function that took a parameter was incremental. The sync was a command of its own, `shugo sync`, which gave `since` by default and dropped it with `--full`. Then a sync became full by default, with `-since` for the changes. Then `shugo update` took the sync over: a sync always ended with an update, and an update without a sync had almost nothing left to do. Then the file became the folder `src/data/`, with `all` and `since` in every file, so that many tables are many files and no rule guesses the mode from the parameters of a function, and the code the tables shared lay in `src/lib/`. Last the folder left `src/` for the root of the project, `data/`, since the site and the sync are two contours; the code the tables share moved into files of `data/` whose names start with `_`, and the database, which was `data/site.db` and named in `shugo.json`, into `_build/data.db`. Then the tables were marked instead of what is not a table: a table is a file named `*.table.ts`, the names on `_` went, and the files a table reads came into `data/` beside it.*
 
@@ -106,22 +106,24 @@ const item = query("products").where({ slug: page.params.slug }).first()
 
 `query("products")` knows the fields from what `all()` of `data/products.table.ts` returns: `item.titel` and `query("prodcts")` are type errors, and `item.deleted_at` is not there.
 
-The command:
+Run `shugo build` before the first update and when project sources change.
 
 ```
-shugo update                                     all() of every table; then the site
+shugo build                                      all() of every table, then compile and evaluate the entire site
+shugo update                                     all() of every table, then reevaluate affected content
 shugo update -table products                     only data/products.table.ts, all rows
 shugo update -since last                         since() where a table has it, since the last sync
 shugo update -since 2026-11-23T12:00:00Z         since() from this moment
 shugo update -since 1795435200 -table products   the same in seconds of Unix time, one table
-shugo build                                      no sources: compile and compute the whole site
 ```
 
-Whoever runs the site decides how often, for example with cron:
+Once the site has a current build, cron can run incremental and full syncs. These entries assume `shugo` is on `PATH`.
 
 ```
-*/5 * * * *  shugo update -since last    every five minutes: the changes
-0 3 * * *    shugo update                at night: everything, with deletions the source did not tell of
+# Ask for changes every five minutes.
+*/5 * * * *  shugo update -since last /path/to/site
+# Sync all rows nightly to pick up omitted deletions.
+0 3 * * *    shugo update /path/to/site
 ```
 
 ### Values and columns
@@ -168,7 +170,7 @@ The examples catalog, search and inside take their data the way sites will: each
 
 A receiver of webhooks, when a project has one, is best a doorbell, not a parcel: it runs `shugo update -since last`, and the update reads the source itself, with its own keys, taking no data from the request. A forged webhook causes at most an empty sync, and webhooks that come late or twice change nothing. The receiver holds neither the keys of the source nor access to the data.
 
-Between runs the data database and `_build/` live on the disk of the server, in the cache of CI or in a bucket. Both follow from the source and the code: when they are lost, the next sync loads everything and computes the whole site.
+Between runs, keep the build artifacts and data database on disk or in the CI cache. If they are lost, run `shugo build` to fetch all adapter data and recreate the site before resuming scheduled updates.
 
 ### Measured on a prototype
 

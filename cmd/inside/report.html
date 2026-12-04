@@ -132,7 +132,7 @@
 <h2 id="map">Architecture and terminology</h2>
 <pre>
  shop/shop.db — the shop's own database
-        │  shugo update: the tables of data/*.table.ts give their rows,
+        │  shugo build and shugo update sync the tables of data/*.table.ts.
         ▼  Shugo writes the ones that differ
  project source files                  project data: _build/data.db
  pages/*.svelte, components/*.svelte   tables + change journal (maintained by Shugo triggers)
@@ -200,7 +200,7 @@
 <details><summary>Full _build/site.json — project skeleton</summary><pre>{{.Compiled.Raw}}</pre></details>
 
 <h2 id="data">3. Project data and journal</h2>
-<p>The project database is <code>_build/data.db</code>, and only Shugo writes it. Every <code>*.table.ts</code> file of <code>data/</code> is a table: its <code>all()</code> reads the shop's own database, <code>shop/shop.db</code>, and <code>shugo update</code> writes what the tables give, keeping only the rows that differ. Pages read it through <code>query</code> from the <code>shugo</code>. The right column shows each row's readers after the first build. Updates use those reads to identify what a changed row affects.</p>
+<p>The project database is <code>_build/data.db</code>, and only Shugo writes it. Each <code>*.table.ts</code> file in <code>data/</code> defines a table whose <code>all()</code> reads the shop's own database, <code>shop/shop.db</code>. Both <code>shugo build</code> and <code>shugo update</code> write only the rows that differ. Pages read the database through <code>query</code> from <code>shugo</code>. The right column shows each row's readers after the first build. Updates use those reads to identify what a changed row affects.</p>
 {{$store := .Build.Look.Store}}
 {{range .Build.Look.Data.Tables}}{{$t := .}}
 <h3>{{.Name}} <span class="n">key: {{.Key}}</span></h3>
@@ -218,7 +218,7 @@
 <table><tr><th>Name</th><th>SQL</th></tr>{{range .Build.Look.Data.Indexes}}<tr><td class="mono">{{.Name}}</td><td class="mono">{{.SQL}}</td></tr>{{end}}</table>
 <h4>_shugo_meta</h4>
 <table>{{range .Build.Look.Data.Settings}}<tr><td class="mono">{{.Name}}</td><td class="mono">{{.Value}}</td></tr>{{end}}</table>
-<p class="note">Journal after the first build: {{len .Build.Look.Data.Journal}} rows. The first update wrote the rows before the triggers existed. The first build computes everything.</p>
+<p class="note">Journal after the first build: {{len .Build.Look.Data.Journal}} rows. <code>shugo build</code> writes the initial data before the triggers exist and computes the entire site.</p>
 
 <h2 id="talk">4. First build: Go requests and JS responses</h2>
 <p>Go decides what to compute. JS runs the project code and returns records. This division supports updates because Go tracks what changed and what the store already contains. The first build uses the same process, so it runs in several rounds.</p>

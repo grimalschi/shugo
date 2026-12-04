@@ -264,7 +264,7 @@ func applyTable(tx *sql.Tx, name string, whole, allowRemoval bool) (counts, erro
 			return c, err
 		}
 		if gone > 10 && gone*2 > total && !allowRemoval {
-			return c, fmt.Errorf("all() of the table %s would remove %d of its %d rows: a source that answered with nothing is likelier than one that lost them. If it did lose them, update again with -allow-removal", name, gone, total)
+			return c, fmt.Errorf("all() of the table %s would remove %d of its %d rows. If the source intentionally removed those rows, rerun the command with -allow-removal", name, gone, total)
 		}
 		result, err := tx.Exec("DELETE FROM " + target + " WHERE " + missing)
 		if err != nil {

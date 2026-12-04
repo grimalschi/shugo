@@ -7,7 +7,7 @@ go build -o bin/shugo ./cmd/shugo          # from the repository root
 go run ./cmd/inside examples/inside        # writes examples/inside/report/index.html
 ```
 
-The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's system. The `cmd/inside` program creates it from `shop/seed.sql` and builds the site with `shugo update`: every `*.table.ts` file of `data/` is a table whose `all()` reads the shop's database, and Shugo writes what the tables give into the project database, `_build/data.db`. Then the program applies the changes in `shop/steps.json` to the shop's database in order, and runs `shugo update` after each one: the tables give their rows again, Shugo writes only the rows that differ, and the journal shows them. The report captures the actual state of that run. Edit or add steps in `shop/steps.json` to try other updates.
+The shop keeps its data in a database of its own, `shop/shop.db`, which stands for the shop's system. The `cmd/inside` program creates it from `shop/seed.sql` and runs `shugo build`. Each adapter table in `data/` reads the shop's database through `all()`, and Shugo writes the rows into `_build/data.db` before building the site. Then the program applies the changes in `shop/steps.json` to the shop's database in order and runs `shugo update` after each one. The tables give their rows again, Shugo writes only the rows that differ, and the journal shows them. The report captures the actual state of that run. Edit or add steps in `shop/steps.json` to try other updates.
 
 The `tap.sh` wrapper captures messages between Go and JavaScript. Shugo runs it in place of Bun, and it copies both streams into `report/talk/`.
 

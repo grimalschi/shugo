@@ -1,7 +1,7 @@
 // A stand for point updates. It makes the database of a shop of the given
 // size, shop/shop.db, which stands for the shop's own system; the site takes
 // its data from it through the tables of data/. The stand builds the
-// site with `shugo update` and exports it, then changes the shop's data in
+// site with `shugo build` and exports it, then changes the shop's data in
 // twenty-one ways, one after another, the way the shop's programs would:
 // with SQL against the shop's database, which keeps updated_at and
 // deleted_at itself. After every change it runs `shugo update -since last`
@@ -119,10 +119,9 @@ function digest(folder) {
   return out;
 }
 
-// _build/ holds the data database of the site too, Shugo's own: the first
-// update makes it anew, every table giving all its rows, and builds the site.
+// Start without the site database so the build syncs every table from scratch.
 rmSync(join(here, "_build"), { recursive: true, force: true });
-const first = run("update");
+const first = run("build");
 console.log(`${size} products: ${first.pages.total} pages, ${first.shared.total} shared blocks, ${first.blocks} blocks`);
 console.log(`first sync ${Math.round(first.sync.time)} ms: ${first.sync.tables.map((t) => `${t.name} ${t.rows}`).join(", ")}`);
 console.log(`first build ${Math.round(first.time.total)} ms: compile ${Math.round(first.time.compile)}, list ${Math.round(first.time.list)}, compute ${Math.round(first.time.compute)}, save ${Math.round(first.time.save)}`);
@@ -172,7 +171,7 @@ console.table(rows);
 const scratch = mkdtempSync(join(tmpdir(), "shugo-stand-"));
 const left = [join(here, "_build"), join(here, "node_modules")];
 cpSync(here, scratch, { recursive: true, filter: (path) => !left.includes(path) });
-run("update", scratch);
+run("build", scratch);
 run("export", scratch);
 const [stepByStep, fromScratch] = [digest(join(here, "_build/dist")), digest(join(scratch, "_build/dist"))];
 rmSync(scratch, { recursive: true, force: true });

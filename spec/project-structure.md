@@ -8,7 +8,7 @@ The document describes what folders and files are in the project on Shugo and wh
 - Project settings are the `shugo.json` file at the root.
 - Everything that framework writes is stored in the `_build` folder.
 - The site code is in the folder `src/` (the decision of the author of the project 21 November 2026 year).
-- The synchronization of the data and the site are two contours, and they are two folders: `src/` is the site, which is compiled, computed and goes to Go; `data/` beside it holds the tables of the data database, which only `shugo update` runs. A table is a file named `*.table.ts`, anywhere in `data/`; everything else there — the code the tables share, the files they read — is theirs. A project with tables keeps its data database in `_build/data.db`; the setting `data` of `shugo.json` is called `database` and is for a database that another program writes (the decision of the author of the project 23 November 2026). See [Data from sources](data-loading.md#data-from-sources-data).
+- `src/` contains the site code. `data/` contains `*.table.ts` files, the code they share, and the files they read. `shugo build` and `shugo update` run the tables and keep their data in `_build/data.db` by default. Set `database` in `shugo.json` to name a database that another program writes. See [Data from sources](data-loading.md#data-from-sources-data).
 - The document around the pages — `<html>`, `<head>`, `<body>` — is written in `src/document.html` (the decision of the author of the project 22 November 2026; until 24 November 2026 the file was called `src/site.html`), see [Layouts](layouts.md#the-document).
 - `sitemap.xml`, `robots.txt` and other files not in HTML write `.ts` modules among pages (22 solution November 2026 years), see [Routing](routing.md#files-not-in-html).
 - Svelte sewn in Shugo One version - compiler, server and browser parts: the project does not need to put a package `svelte`neither for pages nor for islands (decision by the author of the draft 22 November 2026 years). *Changed by the decision of the author of the project 23 November 2026 year: see the following item.*
@@ -33,7 +33,7 @@ src/             the site
   components/    components
   lib/           general code on TypeScript: functions, constants
   styles/        styles
-data/            the sync of the data: shugo update runs it
+data/            tables synced by shugo build and shugo update
   posts.table.ts a table of the data database: query("posts")
   cms.ts         code the tables share, and the files they read: anything not *.table.ts
 public/          files that are given as is: /robots.txt, /img/logo.svg
@@ -63,7 +63,7 @@ _build/          result of the framework, data.db among it; git is not included
 | Field | What does it mean? |
 | --- | --- |
 | `site` | address at which the site is published; it is built `page.url` |
-| `database` | the data database read by `query`, when a program other than `shugo update` writes it: `"site.db"`. A project with tables in `data/` needs none: its database is `_build/data.db`. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
+| `database` | the data database read by `query`, for example `"site.db"` when another program writes it. A project with tables in `data/` uses `_build/data.db` by default. See [Data loading](data-loading.md). The old name, `data`, is an error that says so |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |
 
@@ -75,17 +75,18 @@ All fields are optional. Unknown field is an error.
 | --- | --- |
 | `eval.mjs`, `eval.mjs.map` | the entire JS project for the computation phase, together with the server part of Svelte, and the source map |
 | `site.json` | project framework: files, routes, the screens of SPAs, the document of the pages, link to island styles and programs |
-| `sources.json` | from which files the project is assembled, with each hash, together with `src/document.html`; frame format, version of Svelte and build revision: `shugo update` understands that the project needs to be reassembled |
+| `sources.json` | hashes of the build inputs, including `src/document.html`, and the skeleton format, Svelte version, and compiler revision. `shugo update` uses it to detect when a build is required |
 | `warnings.json` | what the compiler warned about, each warning at its place: [`shugo status`](cli.md#status) tells them without compiling again |
 | `dev.json` | while `shugo dev` runs: the address where it answers, for `shugo status` |
 | `assets/` | collected styles, and the browser modules of islands and SPAs; files of previous builds are not deleted so that the server that still shows their pages finds them |
 | `search-*.sqlite` | `search(…)` Search Indexes |
 | `store.db` | storage |
 | `data.db` | the data database of a project with tables in `data/`: what the tables gave, with the journal of its changes |
-| `data/` | the tables of `data/` as `shugo update` bundles and runs them, and its lock `update.lock` beside |
+| `data/` | the bundles of the tables that Shugo syncs |
+| `update.lock` | the lock shared by `shugo build` and `shugo update` |
 | `dist/` | site in files after `shugo export` |
 
-Packages from npm that import page code are collected in `eval.mjs` with it: when calculating `node_modules` is not readable. Each package file included in the build is a source with a hash, like a project file: after updating the package, `shugo update` collects the project again. `package.json` and packet manager lock files — `bun.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` — are also sources: they can be seen updating what is taken from `node_modules` past the build, for example Tailwind. The server part of Svelte is going to be the same — from the package `svelte`, which puts the package `shugo`.
+Packages imported by page code are bundled into `eval.mjs`. Each bundled package file is a build input with a recorded hash. `package.json` and package manager lock files are also build inputs. They let Shugo detect changes in packages used outside the bundle, such as Tailwind. If these inputs change, `shugo update` reports that the project needs a build. The server part of Svelte comes from the `svelte` package that `shugo` depends on.
 
 ### Switching from `.shugo`
 

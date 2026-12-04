@@ -78,7 +78,7 @@ func (t *Table) Column(name string) (int, bool) {
 // journal. It writes to the file: the journal and its triggers live there.
 func Open(path string) (*DB, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("the data database %s is not there yet: shugo update fills it from the tables of data/, and a database that shugo.json names is filled by the program that writes it", path)
+		return nil, fmt.Errorf("the data database %s is not there yet. Run `shugo build` to fill it from the tables of data/, or initialize it with the program that writes it", path)
 	}
 	// Readers of a database in WAL mode do not hold up whoever writes to it.
 	options := url.Values{"mode": {"rw"}, "_txlock": {"immediate"}, "_pragma": {"busy_timeout(10000)", "journal_mode(WAL)", "synchronous(NORMAL)"}}

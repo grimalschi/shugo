@@ -112,7 +112,7 @@ type Config struct {
 	// Redirects sends one path to another: {"/old": "/new"}.
 	Redirects map[string]string `json:"redirects"`
 	// Database is the SQLite database the pages read through query from
-	// shugo, when a program other than shugo update writes it: "site.db". A
+	// shugo when the project names an external database such as "site.db". A
 	// project with tables in data/ needs none: Shugo keeps it in _build/.
 	// An update computes only what a change in it reaches.
 	Database string `json:"database"`
