@@ -53,8 +53,8 @@ func NewPages(st *store.Store) *Pages {
 	return &Pages{store: st}
 }
 
-// errEmpty tells that the store holds no site.
-var errEmpty = errors.New("the store holds no site yet: run `shugo build` first")
+// ErrEmpty tells that the store holds no site.
+var ErrEmpty = errors.New("the store holds no site yet: run `shugo build` first")
 
 // Ready tells whether the store holds a site that can be shown.
 func (p *Pages) Ready() error {
@@ -71,7 +71,7 @@ func (p *Pages) skeleton(v *store.View) (*skeleton.Site, error) {
 		return nil, err
 	}
 	if build == "" {
-		return nil, errEmpty
+		return nil, ErrEmpty
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

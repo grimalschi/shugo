@@ -95,6 +95,58 @@ func TestFits(t *testing.T) {
 	}
 }
 
+// A page's parameters are read back from its address, as the runtime reads
+// them for site.paths(), and every address of a route lies within its span.
+func TestParamsAndSpan(t *testing.T) {
+	special := &Route{Pattern: "/special", Segments: []Segment{{Text: "special"}}}
+	index := &Route{Pattern: "/"}
+	slug := &Route{Pattern: "/[slug]", Segments: []Segment{{Param: "slug"}}}
+	items := &Route{Pattern: "/items/[slug]", Segments: []Segment{{Text: "items"}, {Param: "slug"}}}
+	rest := &Route{Pattern: "/[...path]", Segments: []Segment{{Rest: "path"}}}
+	nested := &Route{Pattern: "/docs/[...path]/edit", Segments: []Segment{{Text: "docs"}, {Rest: "path"}, {Text: "edit"}}}
+	paged := &Route{Pattern: "/categories/[category]/[...page]", Segments: []Segment{{Text: "categories"}, {Param: "category"}, {Rest: "page"}}}
+	sitemap := &Route{Pattern: "/sitemap.xml", Segments: []Segment{{Text: "sitemap"}}, Extension: ".xml"}
+	files := &Route{Pattern: "/docs/[...path].md", Segments: []Segment{{Text: "docs"}, {Rest: "path"}}, Extension: ".md"}
+	cafe := &Route{Pattern: "/café/[id].json", Segments: []Segment{{Text: "café"}, {Param: "id"}}, Extension: ".json"}
+	for _, c := range []struct {
+		route  *Route
+		path   string
+		params map[string]string
+	}{
+		{special, "/special", map[string]string{}},
+		{index, "/", map[string]string{}},
+		{slug, "/cup", map[string]string{"slug": "cup"}},
+		{items, "/items/éclair", map[string]string{"slug": "éclair"}},
+		{rest, "/", map[string]string{}}, {rest, "/a", map[string]string{"path": "a"}}, {rest, "/a/b/c", map[string]string{"path": "a/b/c"}},
+		{nested, "/docs/edit", map[string]string{}}, {nested, "/docs/a/b/edit", map[string]string{"path": "a/b"}},
+		{paged, "/categories/c1", map[string]string{"category": "c1"}}, {paged, "/categories/c1/2", map[string]string{"category": "c1", "page": "2"}},
+		{sitemap, "/sitemap.xml", map[string]string{}},
+		{files, "/docs.md", map[string]string{}}, {files, "/docs/a/b.md", map[string]string{"path": "a/b"}},
+		{cafe, "/café/7.json", map[string]string{"id": "7"}},
+	} {
+		if !c.route.Fits(c.path) {
+			t.Fatalf("%s does not fit %s", c.path, c.route.Pattern)
+		}
+		if got := c.route.Params(c.path); !reflect.DeepEqual(got, c.params) {
+			t.Errorf("params of %s in %s: %v", c.path, c.route.Pattern, got)
+		}
+		if after, before := c.route.Span(); !(after < c.path && c.path < before) {
+			t.Errorf("%s is not within the span of %s: %q to %q", c.path, c.route.Pattern, after, before)
+		}
+	}
+	for _, c := range []struct {
+		route         *Route
+		after, before string
+	}{
+		{index, "", "0"}, {slug, "", "0"}, {items, "/item", "/items0"}, {paged, "/categorie", "/categories0"},
+		{cafe, "/caf", "/café0"}, {nested, "/doc", "/docs0"},
+	} {
+		if after, before := c.route.Span(); after != c.after || before != c.before {
+			t.Errorf("span of %s: %q to %q", c.route.Pattern, after, before)
+		}
+	}
+}
+
 // The server answers the addresses of an SPA with its document, and knows
 // by the addresses of its screens which of them have one.
 func TestSpaAddresses(t *testing.T) {
