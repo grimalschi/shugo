@@ -62,7 +62,7 @@ _dev/            the site of development mode, with its own data.db; git is not 
 
 | Field | What does it mean? |
 | --- | --- |
-| `database` | The database read by `query`, such as `"site.db"` if another program writes it. With tables in `data/`, the built site uses `_build/data.db` and development mode keeps its own copy in `_dev/data.db`. Shugo reports the old field name `data` as an error. [Data loading](data-loading.md) |
+| `database` | The database read by `query`, such as `"site.db"` if another program writes it. With tables in `data/`, the built site uses `_build/data.db` and development mode keeps its own copy in `_dev/data.db`. [Data loading](data-loading.md) |
 | `runtime` | than to perform JS: `bun` or `node` |
 | `redirects` | redirects from old addresses |
 
