@@ -27,25 +27,17 @@ import Missing from "shugo:spa-missing";
 
 const table = JSON.parse(document.querySelector("script[data-shugo-screens]").textContent);
 
-let now = $state.raw({ url: new URL(location.href), params: Object.freeze({}), route: { id: table.base }, status: 200, parts: [] });
+let now = $state.raw({ url: new URL(location.href), params: Object.freeze({}), parts: [] });
 
 // page is what the module shugo gives the files of an SPA: it follows the
-// address.
+// address. Svelte computes again what reads it when the address changes,
+// which it does not know of location.
 export const page = {
   get url() {
     return now.url;
   },
-  get pathname() {
-    return now.url.pathname;
-  },
   get params() {
     return now.params;
-  },
-  get route() {
-    return now.route;
-  },
-  get status() {
-    return now.status;
   },
 };
 
@@ -98,8 +90,6 @@ function look(url) {
       now = {
         url: here.pathname === url.pathname && here.search === url.search ? here : url,
         params,
-        route: { id: found ? found.screen.route : table.base + "/404" },
-        status: found ? 200 : 404,
         parts: code.map((at, place) => ({
           component: components[at],
           key: JSON.stringify([at, failures[place], at < 0 ? [] : table.code[at][1].map((name) => params[name])]),

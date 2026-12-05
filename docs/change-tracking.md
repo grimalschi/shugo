@@ -50,6 +50,17 @@ Changing a column used in search, filtering, or sorting rebuilds the table's ind
 
 Shugo checks the journal after preparing the index and evaluating the pages. If a concurrent write changed the source, Shugo discards the prepared pages and index snapshot and tries again. After three attempts interrupted by writes, the command fails and the server continues serving the last published state.
 
+
+### Lists of pages
+
+Since December 4, 2026, `site.routes()` and `site.paths(route)` from `shugo` give the code of a site the pages of its routes: see [The routes and paths of the site](../spec/authoring.md#the-routes-and-paths-of-the-site). Reading the paths of a route, or its `count`, records a dependency on the list of that route for the page, shared block, or route address list being evaluated. The store keeps it in `reads` with the shape `-1` and the number of the route as its key; the questions to the data have shapes from 1, and the initial results of a search 0.
+
+- Lists are made before pages are computed, so a page that reads them sees them whole. In a full build the JavaScript side lists every route and the Go side keeps the lists. In an update, the Go side tells the JavaScript side the list of a route on request: the pages the store has, less those the route gave up in this update, and with those it got.
+- When an update lists a route again and the route gets a page or loses one, or a more exact route takes one of its addresses, Shugo adds the readers of its list to what it computes. A route whose `getStaticPaths` read the list is listed again in the next round, unless it was listed in the same round, after the route it read.
+- `getStaticPaths` may read the paths of another route. Within one request the JavaScript side lists such a route after the route it reads: its first attempt waits, and it is listed again in a later round of that request. A route that reads its own paths, or routes that read each other's paths, are errors.
+- A full check, `shugo update -check`, counts the readers of a list that came out otherwise than the store had it among those a plain update would have computed.
+- What a page shows is not in the lists. A reader of a list is not computed again when a page of the list changes its content.
+
 ## Prototypes
 
 The author requested two implementations for comparison on November 20, 2026. Two follow-up prototypes applied the first design's dependency tree and actual row reads to the second design, respectively. They share a base and passed the tests on Bun and Node. The approved final version came from variant 5. The discussion used number 3 for the [data adapter proposal](proposals/data-adapter.md), which would bring data into the database used by variants 2 and 4.

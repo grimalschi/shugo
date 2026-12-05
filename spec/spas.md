@@ -31,9 +31,9 @@ The project author chose `.island.svelte` for components that Shugo renders befo
 
 SPA screens and layouts use Svelte events, runes, and context. Use imports from `src/components/`, `src/lib/`, and browser-compatible packages. An imported `.island.svelte` renders as a Svelte component inside the SPA. The build rejects the island-specific `request:` directive there.
 
-Import `page` from `shugo` to read the current URL, parameters, route pattern, and status through `page.url`, `page.params`, `page.route.id`, and `page.status`. A screen is recreated when its route parameters change and retains its state when only the query string changes. Use `$derived` for values read from the query string.
+Import `page` from `shugo` to read the current URL and parameters through `page.url` and `page.params`. Svelte computes again what reads them when the address changes, which it does not know of `location`. A screen is recreated when its route parameters change and retains its state when only the query string changes. Use `$derived` for values read from the query string.
 
-Fetch data over HTTP and use `{#await}` to show loading and error states. The build rejects server helpers such as `query`, `search`, and `paginate`, and `getStaticPaths` in a screen. Use `{#await}` in the markup in place of a top-level `await` in the instance script.
+Fetch data over HTTP and use `{#await}` to show loading and error states. The build rejects server helpers such as `query`, `search`, `paginate`, and `site`, and `getStaticPaths` in a screen. Use `{#await}` in the markup in place of a top-level `await` in the instance script.
 
 ### Paginate a list with the URL
 

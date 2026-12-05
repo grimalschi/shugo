@@ -85,27 +85,60 @@ export function paginate<T>(list: Query<T> | T[], options?: { pageSize?: number 
 /**
  * The page being computed, as page of $app/state is in SvelteKit. In an SPA,
  * x.spa/ or x.spa.svelte, it is the screen that is shown, and follows the
- * address. query, paginate, search and origin are unavailable there.
+ * address. query, paginate, search and site are unavailable there.
  */
 export const page: {
-  /** The full address of the page, on the site of shugo.json; in an SPA that of the browser. */
+  /**
+   * The full address of the page on the published site:
+   * https://shop.example.com/products/jug. Shugo fills the address of the
+   * site in when it serves or exports the site, so write it whole:
+   * page.url.href, page.url.origin, new URL("/sitemap.xml", page.url).
+   * Its protocol, host and port alone are not known while the page is
+   * computed, and a page has no query or fragment: reading them is an
+   * error. In an SPA it is the address in the browser, all of it.
+   */
   readonly url: URL;
-  /** The percent-encoded path of the page, without the origin, query or fragment. */
-  readonly pathname: string;
   /** The parameters of the address, as text: { slug: "jug" } for /products/[slug]. */
   readonly params: Record<string, string>;
-  /** The route: { id: "/products/[slug]" }. */
-  readonly route: { readonly id: string };
-  /** 200, and 404 for the page 404.svelte, or where no screen of an SPA fits. */
-  readonly status: number;
 };
 
+/** A route of the site: the file among the pages and how many pages it gives. */
+export interface Route {
+  /** As the file names it: "/products/[slug]", "/sitemap.xml". */
+  readonly route: string;
+  /** "src/pages/products/[slug].svelte". */
+  readonly file: string;
+  /** How many pages it has; reading it reads the paths of the route, as site.paths() does. */
+  readonly count: number;
+}
+
+/** A page of a route: its address and the parameters of the address. */
+export interface Path {
+  /** "/products/cup". */
+  readonly path: string;
+  /** { slug: "cup" }, as the page reads them in page.params. */
+  readonly params: Readonly<Record<string, string>>;
+}
+
 /**
- * The public origin, with scheme and optional port and without a trailing slash.
- * Interpolate it as is in static markup or a file route's output. Shugo supplies
- * the actual address when serving or exporting.
+ * The whole site, as page is the page: its routes and the addresses of their
+ * pages, as Shugo made them. Whoever reads the paths of a route is computed
+ * again when the route gets a page or loses one. In an SPA there is no site.
  */
-export const origin: string;
+export const site: {
+  /**
+   * The routes of the site, in the order of their routes: those of the pages
+   * and those of the files of modules such as sitemap.xml.ts. The page for
+   * missing addresses and the SPAs are not among them.
+   */
+  routes(): Route[];
+  /**
+   * The pages of a route, in the order of their addresses:
+   * site.paths("/products/[slug]") gives [{ path: "/products/cup", params: { slug: "cup" } }, …].
+   * In getStaticPaths it reads the paths of another route, which Shugo lists first.
+   */
+  paths(route: string): Path[];
+};
 
 /** The kinds of filters of a search: by the values of a column, by a range of numbers, by yes or no. */
 export type FilterType = "multi" | "range" | "boolean";

@@ -122,9 +122,7 @@ export const getStaticPaths = () => products.map((product) => ({ params: { categ
 `
 
 func TestDynamicPages(t *testing.T) {
-	s := newSite(t, catalogue+`
--- shugo.json --
-{"site": "https://shop.example"}`)
+	s := newSite(t, catalogue)
 	report := s.build()
 	expect(t, s.page("/products/jug"), `<h1>Jug</h1><p>jug /products/jug https://shop.example/products/jug</p>`)
 	expect(t, s.page("/products/tray"), `<h1>Tray</h1><p>tray /products/tray https://shop.example/products/tray</p>`)

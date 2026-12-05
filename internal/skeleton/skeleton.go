@@ -39,8 +39,6 @@ type Site struct {
 	// the end of the head, as the link to the style sheet of the pages, and
 	// under "body" at the end of the body.
 	Mounts map[string]string `json:"mounts,omitempty"`
-	// Origin is the legacy base for page.url during evaluation.
-	Origin string `json:"origin,omitempty"`
 	// Redirects sends one path to another.
 	Redirects map[string]string `json:"redirects,omitempty"`
 	// Assets lists the public files the compiler made for this build. The

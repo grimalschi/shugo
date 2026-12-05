@@ -216,6 +216,9 @@ export class Reads {
   constructor() {
     this.asked = [];
     this.searches = undefined;
+    // The routes whose lists of pages were read, by their places among the
+    // routes of the site: see readList.
+    this.lists = undefined;
     // settled tells that the readings are told: nothing more may be asked
     // or read.
     this.settled = false;
@@ -229,14 +232,18 @@ export class Reads {
   // computed.
   text() {
     this.settled = true;
-    if (this.asked.length === 0 && !this.searches && !searchesAtModuleScope) return "";
-    // A reading of a search is -1 and the ID of the search.
+    if (this.asked.length === 0 && !this.searches && !this.lists && !searchesAtModuleScope) return "";
+    // A reading of a search is -1 and the ID of the search; a reading of
+    // the list of pages of a route is -2 and the number of the route.
     const list = [];
     if (searchesAtModuleScope) {
       for (const id of searchesAtModuleScope) list.push(-1, id);
     }
     if (this.searches) {
       for (const id of this.searches) if (!searchesAtModuleScope?.has(id)) list.push(-1, id);
+    }
+    if (this.lists) {
+      for (const route of this.lists) list.push(-2, route);
     }
     for (const one of this.asked) one.settle(list);
     return JSON.stringify(list);
@@ -271,6 +278,13 @@ export function readSearch(id) {
   } else {
     (searchesAtModuleScope ??= new Set()).add(id);
   }
+}
+
+// readList notes that the computation running now read which pages a route
+// has: it is computed again when the route gets a page or loses one. The
+// caller makes sure that something is computed.
+export function readList(route) {
+  if (computing?.mine()) (computing.lists ??= new Set()).add(route);
 }
 
 // during runs compute as the computation that reads belongs to.

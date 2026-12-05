@@ -265,7 +265,7 @@ func TestCompileBrowser(t *testing.T) {
 
 	for source, want := range map[string]string{
 		"<script>\nimport { query as ask } from \"shugo\"\n</script>":   "2:10: query reads the data database: the data database of the site is not in the browser, where an SPA lives: take the data from an API with fetch",
-		"<script>\nimport { origin } from \"shugo\"\n</script>":         "2:10: origin is filled in when Shugo serves or exports static content",
+		"<script>\nimport { site } from \"shugo\"\n</script>":           "2:10: site lists the routes and the pages Shugo makes ahead, and they are not in the browser, where an SPA lives: take the list from an API with fetch",
 		"<script>\nconst all = await fetch(\"/api\")\n</script>\n{all}": "2:13: a screen does not wait in its script: keep the promise",
 		"<Search request:initial={1} />":                                "1:9: request:initial has the server render an island with the search of the address, and an SPA lives in the browser alone",
 		"<html><body>x</body></html>":                                   "1:1: <html> is written in src/document.html",

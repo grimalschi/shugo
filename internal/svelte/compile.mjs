@@ -211,7 +211,7 @@ const notInBrowser = new Map([
   ['query', `query reads the data database: ${noDatabase}`],
   ['search', `search reads the data database: ${noDatabase}`],
   ['paginate', 'paginate cuts lists of the data database into pages made ahead: in an SPA the number of the page comes from the address, page.url.searchParams.get("page"), and the part of the list from an API'],
-  ['origin', 'origin is filled in when Shugo serves or exports static content. In an SPA, page.url.origin gives the current browser origin'],
+  ['site', 'site lists the routes and the pages Shugo makes ahead, and they are not in the browser, where an SPA lives: take the list from an API with fetch'],
 ]);
 
 // The warnings of Svelte about what changes in a browser: a page of a

@@ -106,8 +106,6 @@ func PackageOf(path string) (name, folder string) {
 
 // Config is what shugo.json holds. Every field may be left out.
 type Config struct {
-	// Site is the legacy base for page.url during evaluation.
-	Site string `json:"site"`
 	// Runtime runs the JavaScript of the project: "bun" or "node".
 	Runtime string `json:"runtime"`
 	// Redirects sends one path to another: {"/old": "/new"}.

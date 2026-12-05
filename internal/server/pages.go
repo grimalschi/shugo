@@ -146,6 +146,12 @@ func (p *Pages) Render(dst []byte, path string) (Page, error) {
 	return p.render(context.Background(), dst, path, nil, "")
 }
 
+// RenderAt is Render for a site published at origin, which fills the
+// address of the site in where a page writes it, as page.url does.
+func (p *Pages) RenderAt(dst []byte, path, origin string) (Page, error) {
+	return p.render(context.Background(), dst, path, nil, origin)
+}
+
 // render is Render for a request that ends with ctx, and that may give islands
 // of the page other input: what forRequest makes gives it to them.
 func (p *Pages) render(ctx context.Context, dst []byte, path string, forRequest func() replaceIsland, origin string) (Page, error) {
