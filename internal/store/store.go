@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -158,6 +159,25 @@ func open(path string, existing bool) (*Store, error) {
 	return s, nil
 }
 
+// OpenReading opens a store that another process keeps, as development mode
+// keeps its own, only to read it: every View reads what that process committed
+// last, and neither waits for the other.
+func OpenReading(path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	options := url.Values{"_pragma": {"busy_timeout(10000)"}, "mode": {"ro"}}
+	db, err := sql.Open("sqlite", "file:"+path+"?"+options.Encode())
+	if err != nil {
+		return nil, err
+	}
+	if err := lay(db, true); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	return &Store{read: db, used: make(chan struct{}, readers())}, nil
+}
+
 // lay verifies the store's layout and, for a build, creates or replaces it.
 func lay(db *sql.DB, existing bool) error {
 	tx, err := db.Begin()
@@ -226,6 +246,9 @@ func (s *Store) Limit(bytes int) { s.longest = bytes }
 func (s *Store) Close() error {
 	if s.shown != nil {
 		return s.shown.close()
+	}
+	if s.write == nil {
+		return s.closeReaders()
 	}
 	return errors.Join(s.closeReaders(), s.write.Close())
 }
@@ -420,6 +443,63 @@ func (r *reader) Paths(text string, visit func(path string, route int) error) er
 			return err
 		}
 		if err := visit(path, route); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// RouteCounts returns how many pages each route has, by its number. A route
+// without pages is not among them.
+func (r *reader) RouteCounts(ctx context.Context) (map[int]int, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT route, count(*) FROM page GROUP BY route")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[int]int{}
+	for rows.Next() {
+		var route, count int
+		if err := rows.Scan(&route, &count); err != nil {
+			return nil, err
+		}
+		counts[route] = count
+	}
+	return counts, rows.Err()
+}
+
+// fewPages is how many pages a route may have for RoutePaths to take them
+// all by the route and sort them: 22 ms for 10,000 in a store that is shown.
+// The pages of a larger route are read in the order of the addresses,
+// skipping those of other routes among them: 1 to 5 ms for a thousand of
+// 100,000 products, where sorting them all takes 80 ms.
+const fewPages = 10_000
+
+// RoutePaths calls visit with the addresses of the pages of a route that come
+// after one address and before another, in the order of their bytes, at most
+// limit of them. It stops at the first error of visit.
+func (r *reader) RoutePaths(ctx context.Context, route int, after, before string, limit int, visit func(path string) error) error {
+	var pages int
+	err := r.db.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM page WHERE route = ? LIMIT ?)", route, fewPages+1).Scan(&pages)
+	if err != nil {
+		return err
+	}
+	query := "SELECT path FROM page INDEXED BY page_route WHERE route = ? AND path > ? AND path < ? ORDER BY path LIMIT ?"
+	if pages > fewPages {
+		// The + keeps SQLite from taking the pages by their route.
+		query = "SELECT path FROM page WHERE +route = ? AND path > ? AND path < ? ORDER BY path LIMIT ?"
+	}
+	rows, err := r.db.QueryContext(ctx, query, route, after, before, limit)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return err
+		}
+		if err := visit(path); err != nil {
 			return err
 		}
 	}

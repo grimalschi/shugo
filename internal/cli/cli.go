@@ -52,13 +52,17 @@ const usage = `shugo builds a static site and shows it.
   shugo status [folder]   bring the site of dev up to date and tell what stops
                           it, if anything, and what is worth knowing, each at
                           its place in a file; while dev runs, dev answers
+  shugo site   [folder]   tell the routes of the built site, or the paths of
+                          the pages of one, as site.routes() and site.paths()
+                          of shugo give them; it reads the site as it is
+                          and computes nothing
   shugo check  [folder]   check the types of the project and the props of its
                           components, with svelte-check and TypeScript
 
 The folder is the project; without it, the current one. Options:
 
-  -json          print the report of build, update and export, and the
-                 status, as JSON
+  -json          print the report of build, update and export, the status,
+                 and the routes and paths of site, as JSON
   -check         with update: compute every page, whatever has changed, and
                  tell which pages came out different although no row of the
                  data database that they read has changed
@@ -69,7 +73,12 @@ The folder is the project; without it, the current one. Options:
                  by commas or by repeating the option
   -dev           with update: have the dev that runs for the project take the
                  data again and compute what it reaches in its site; the
-                 same as POST /_shugo/update at the address of dev
+                 same as POST /_shugo/update at the address of dev;
+                 with site: the site of dev, in _dev/
+  -route ROUTE   with site: the paths of the pages of the route, named as
+                 site names the routes: -route '/products/[slug]'
+  -after PATH    with site -route: the paths after this one
+  -limit N       with site -route: at most N paths, from 1 to 1000 (default 1000)
   -pages TEXT    with status: list the pages whose address contains TEXT as
                  well, with the file of every route, how many pages it has
                  and the first 100 of them, plus matching SPA screen patterns
@@ -93,6 +102,7 @@ var options = map[string][]string{
 	"export": {"json", "out", "site"},
 	"dev":    {"addr", "runtime", "site"},
 	"status": {"json", "pages", "runtime"},
+	"site":   {"json", "dev", "route", "after", "limit"},
 	"check":  {"runtime"},
 }
 
@@ -127,6 +137,9 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	flags.BoolVar(&c.check, "check", false, "")
 	flags.StringVar(&c.addr, "addr", "localhost:4321", "")
 	flags.BoolVar(&c.sandbox, "sandbox", false, "")
+	flags.StringVar(&c.route, "route", "", "")
+	flags.StringVar(&c.after, "after", "", "")
+	flags.IntVar(&c.limit, "limit", server.MaxPaths, "")
 	flags.StringVar(&c.config, "config", "", "")
 	flags.StringVar(&c.origin, "site", "", "")
 	flags.StringVar(&c.out, "out", "", "")
@@ -158,7 +171,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		return 2
 	}
 
-	run := map[string]func() error{"build": c.build, "update": c.update, "serve": c.serve, "export": c.export, "dev": c.dev, "status": c.status, "check": c.checkTypes}[arguments[0]]
+	run := map[string]func() error{"build": c.build, "update": c.update, "serve": c.serve, "export": c.export, "dev": c.dev, "status": c.status, "site": c.site, "check": c.checkTypes}[arguments[0]]
 	if run == nil {
 		fmt.Fprintf(stderr, "shugo: there is no command %q\n\n%s", arguments[0], usage)
 		return 2
@@ -174,6 +187,10 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		switch f.Name {
 		case "pages":
 			c.pages = pages // given, even if empty
+		case "route":
+			c.routed = true
+		case "after", "limit":
+			c.paged = true
 		case "config":
 			hasConfig = true
 		case "site":
@@ -197,7 +214,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		c.origin = origin
 	}
 	open := project.Open
-	if arguments[0] == "serve" {
+	if arguments[0] == "serve" || arguments[0] == "site" {
 		open = project.Shown
 	}
 	var err error
@@ -215,9 +232,9 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		if c.runtime != "" {
 			c.project.Config.Runtime = c.runtime
 		}
-		if command := arguments[0]; command == "dev" || command == "status" || command == "update" && c.toDev {
-			// Development mode keeps a site of its own, and status and
-			// update -dev are about that one.
+		if command := arguments[0]; command == "dev" || command == "status" || (command == "update" || command == "site") && c.toDev {
+			// Development mode keeps a site of its own, and status,
+			// update -dev and site -dev are about that one.
 			c.project.Space = project.Dev
 		}
 		err = run()
@@ -228,6 +245,10 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 		}
 		if errors.Is(err, errBuildRequired) {
 			return 3
+		}
+		var question server.QuestionError
+		if errors.As(err, &question) {
+			return 2
 		}
 		return 1
 	}
@@ -253,8 +274,14 @@ type command struct {
 	since  string
 	tables tableList
 	synced *adapter.Report
-	// toDev has update ask development mode to take the data: see updateDev.
+	// toDev has update ask development mode to take the data: see updateDev,
+	// and site read the site of development mode.
 	toDev bool
+	// With site: the route whose paths to tell, and which of them; routed
+	// and paged tell that -route, and -after or -limit, were given.
+	route, after  string
+	limit         int
+	routed, paged bool
 }
 
 // plural writes a count with its noun.

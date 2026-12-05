@@ -11,6 +11,7 @@
 - The November 22 distribution plan covered GitHub releases, npm packages with platform binaries, and Homebrew. The November 23 decision standardized on an npm project dependency that ships with the module types. The packages are built locally. See [the Shugo npm package](#the-shugo-npm-package).
 - One command, `shugo status`, tells editors, coding agents, and people how the site stands: what stops it and what is worth knowing. Flags add more to the same answer, starting with the list of pages. `shugo dev` gives the same answer at `/_shugo/status`. This was decided on November 23, 2026, so that an editor's page menu and error banner do not depend on the internals of a framework. See [Status](#status) and [decision 61](decisions.md#61-shugo-status-how-made).
 - Development mode keeps a site of its own in `_dev/`, with its own copy of the data of `data/`, and never touches `_build/`. It takes the data when it starts, again for a table whose code changes, and otherwise when `shugo update -dev` asks it to. When and how often to ask is decided outside Shugo. `shugo status` belongs to development mode. Decided on December 4, 2026, and done the same day. See [Data of development mode](#data-of-development-mode) and [decision 64](decisions.md#64-development-mode-keeps-a-site-of-its-own).
+- `shugo site` tells the host of a site its routes and the paths of their pages, as `site.routes()` and `site.paths()` give them to the code of the site, the paths in portions. It reads the site as it is, the built one or with `-dev` that of development mode, and computes nothing. Creai gives them to the functions of a project as `env.SITE`. Decided on December 5, 2026, waiting for approval. See [The routes and paths of a site](#the-routes-and-paths-of-a-site) and [decision 66](decisions.md#66-shugo-site-the-lists-of-a-site-for-its-host).
 
 ## Implemented, pending approval
 
@@ -23,17 +24,21 @@ shugo serve  -config FILE   serve multiple built sites over HTTP
 shugo export [directory]    write site files, keeping later exports incremental
 shugo dev    [directory]    keep a site of its own in _dev/, serve it, and rebuild when files change
 shugo status [directory]    update the site of dev, then report errors and warnings; list pages on request
+shugo site   [directory]    tell the routes of the built site, or the paths of the pages of one; -dev for the site of dev
 ```
 
 The directory is the site project. It defaults to the current directory.
 
 | Option | Behavior |
 | --- | --- |
-| `-json` | Print a JSON report for `build`, `update`, or `export`, or the status as JSON. |
+| `-json` | Print a JSON report for `build`, `update`, or `export`, the status, or the routes and paths of `site` as JSON. |
 | `-check` | With `update`, reevaluate everything and report which pages changed despite reading no changed rows. |
 | `-since last` or `-since moment` | With `update`, call `since()` where supported, using the moment Shugo remembers for each table or the supplied moment in ISO 8601 or seconds of Unix time. By default, each selected table runs `all()`. |
 | `-table names` | With `update`, sync only these tables of `data/`, by commas or by repeating the option. |
-| `-dev` | With `update`, ask the running `shugo dev` to sync data and reevaluate affected pages in `_dev/`. [Data of development mode](#data-of-development-mode) |
+| `-dev` | With `update`, ask the running `shugo dev` to sync data and reevaluate affected pages in `_dev/`. [Data of development mode](#data-of-development-mode) With `site`, read the site of development mode in `_dev/`. |
+| `-route route` | With `site`, tell the paths of the pages of the route, named as `shugo site` names the routes: `-route '/products/[slug]'`. |
+| `-after path` | With `site -route`, tell the paths after this one. |
+| `-limit n` | With `site -route`, tell at most `n` paths, from 1 to 1000. The default is 1000. |
 | `-pages text` | With `status`, list page addresses and SPA screen patterns that contain the text. `-pages /` matches all of them. |
 | `-runtime bun` or `-runtime node` | Choose the JavaScript runtime for Svelte and project code in `build`, `update`, `dev`, and `status`. The fallback order is the `runtime` setting in `shugo.json`, then Bun if installed, then Node. |
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
@@ -54,6 +59,7 @@ A command reports options it cannot use as errors. See [decision 27](decisions.m
 | `export` | No | No | No | Files | No |
 | `dev` | When it starts, for a table whose code changes, and when `update -dev` asks | On startup if needed and after source changes | Affected pages and blocks | Pages from its own store in `_dev/` | Yes, with browser reload |
 | `status` | When `_dev/` has no data yet | If the source manifest of `_dev/` is missing, stale, or incompatible | Affected pages and blocks | The status of the site in `_dev/` | No; while `dev` runs, `dev` answers |
+| `site` | No | No | No | The routes and paths of the site in `_build/`, or in `_dev/` with `-dev` | No |
 
 `dev` serves a site of its own, in `_dev/`, watches for changes to project sources, and asks open browser tabs to reload. It compiles there itself after a source change, so it needs no build first. An adapter-backed project needs none either: `dev` takes its data when it starts. `build`, `update`, `serve` and `export` work in `_build/`, and `dev` and `status` never write there. The [Live Reload proposal](../docs/proposals/live-reload.md) describes computing pages on request and updating open pages in place.
 
@@ -92,6 +98,43 @@ Set `origin` to the public address when it differs from the `site` used to route
 Shugo watches the configuration file and applies a valid replacement in one step. If the file is unavailable or a new configuration is invalid, Shugo logs the error and keeps serving the previous sites. An empty `sites` array removes every site and leaves the listener running.
 
 Shugo opens new releases independently at startup and on configuration changes. If a build cannot be opened, Shugo logs the hostname and folder and continues serving the other sites. The affected host keeps its previous release when one exists. A configured host without an active release returns `503`. To retry after repairing a build, save the configuration file again.
+
+### The routes and paths of a site
+
+`shugo site` tells the routes of the built site and the paths of their pages, as the code of the site reads them with [`site.routes()` and `site.paths()`](authoring.md#the-routes-and-paths-of-the-site). The host of a site gives them to code of its own: Creai gives them to the functions of a project as `env.SITE`.
+
+```text
+$ shugo site
+104202 pages in 4 routes
+  /                                 src/pages/index.svelte
+  /about                            src/pages/about.svelte
+  /categories/[category]/[...page]  src/pages/categories/[category]/[...page].svelte, 4200 pages
+  /products/[slug]                  src/pages/products/[slug].svelte, 100000 pages
+
+$ shugo site -route '/products/[slug]' -after /products/cup -limit 2
+/products/jug
+/products/pot
+and more: -after /products/pot
+```
+
+With `-json`, the routes are what `site.routes()` gives, and the paths are an object of what `site.paths()` gives for them and `hasMore`:
+
+```json
+{
+  "paths": [
+    { "path": "/products/jug", "params": { "slug": "jug" } },
+    { "path": "/products/pot", "params": { "slug": "pot" } }
+  ],
+  "hasMore": true
+}
+```
+
+- The command reads the site as it is: the built one in `_build/`, or with `-dev` the one development mode shows, in `_dev/`. It runs no code of the project and computes nothing. It does not wait for an update either: one under way is seen once it ends.
+- The routes are those of pages and of files, in the order of their routes, without the page for missing addresses and the SPAs. The paths of the route `-route` go in the order of their addresses: those after `-after`, at most `-limit` of them. The next portion starts after the last path.
+- It reads `_build/` as `serve` does, and needs nothing else of the project. So a host can run it outside the sandbox the site was built in, on the folder of a release, as it names that folder to `serve -config`. [Runtime in a sandbox](../docs/runtime-sandbox.md)
+- A route the site does not have or does not list, and a `-limit` or `-after` it cannot take, end the command with exit status 2 and the reason. A site that cannot be read ends it with status 1: before the first build, or with `-dev` before development mode has computed a site.
+
+Measured on December 5, 2026, on a shop of 100,000 products, the start of the command included: the routes in 16 ms, a portion of 1,000 paths in 10 ms, and all 100,000 paths of the products in 100 portions in 1.2 s.
 
 ### Choosing a command
 
@@ -152,7 +195,7 @@ JSON includes the same counts and step durations in milliseconds.
 | --- | --- |
 | `0` | The command succeeded. |
 | `1` | The command failed, for example because a data source returned an error. |
-| `2` | Shugo rejected the command line. |
+| `2` | Shugo rejected the command line, including a route that `shugo site -route` does not list. |
 | `3` | `shugo update` requires a current, compatible build when run without `-dev`. |
 
 A regular `shugo update` checks for a missing, stale, or incompatible build before running adapters. It writes the reason and a `shugo build` hint to standard error. The exit statuses also apply with `-json`.

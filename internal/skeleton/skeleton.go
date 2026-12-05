@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Version changes when an older runtime could not read the format any more,
@@ -167,6 +168,54 @@ func fits(segments []Segment, parts []string) bool {
 		parts = parts[1:]
 	}
 	return len(parts) == 0
+}
+
+// Params reads the parameters of a page from its address, as page.params
+// has them: what the address was made of, backwards. A rest that took
+// nothing is not among them. The address must fit the route: see Fits. The
+// runtime reads them the same way: parameters in internal/jsrt/runtime.js.
+func (r *Route) Params(path string) map[string]string {
+	path = strings.TrimSuffix(path, r.Extension)
+	var parts []string
+	if path != "/" {
+		parts = strings.Split(path[1:], "/")
+	}
+	params := map[string]string{}
+	for at, segment := range r.Segments {
+		switch {
+		case segment.Rest != "":
+			// The rest takes what the segments after it leave.
+			taken := len(parts) - (len(r.Segments) - at - 1)
+			if taken > 0 {
+				params[segment.Rest] = strings.Join(parts[:taken], "/")
+			}
+			parts = parts[taken:]
+			continue
+		case segment.Param != "":
+			params[segment.Param] = parts[0]
+		}
+		parts = parts[1:]
+	}
+	return params
+}
+
+// Span returns two addresses that every address of the route lies between,
+// in the order of their bytes. Every one starts with the text of the segments
+// before the first parameter, /products of /products/[slug], and goes on
+// with a slash, with the dot of its extension, or with nothing.
+func (r *Route) Span() (after, before string) {
+	start := ""
+	for _, segment := range r.Segments {
+		if segment.Text == "" {
+			break
+		}
+		start += "/" + segment.Text
+	}
+	if start == "" {
+		return "", "0" // every address starts with a slash, and "0" follows it
+	}
+	_, last := utf8.DecodeLastRuneInString(start)
+	return start[:len(start)-last], start + "0"
 }
 
 // FileRoute tells whether a route of the site is that of a module among the

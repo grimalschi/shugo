@@ -604,7 +604,8 @@ function listed() {
 
 // listable tells whether site.routes() tells of a route: not the page for
 // missing addresses, which is shown at any of them, nor an SPA, whose
-// screens open at addresses nobody lists ahead.
+// screens open at addresses nobody lists ahead. shugo site tells the same to
+// the host of the site: listed in internal/server/lists.go.
 function listable(route) {
   return route.spa === undefined && !(route.extension === undefined && route.pattern === "/404");
 }
@@ -1022,7 +1023,9 @@ function address(route, params) {
 }
 
 // parameters reads the parameters of a page from its address: what address()
-// does, backwards. The route is known, so the address fits it.
+// does, backwards. The route is known, so the address fits it. shugo site
+// reads them the same way for the host of the site: Params in
+// internal/skeleton.
 function parameters(route, path) {
   if (route.extension !== undefined) path = path.slice(0, -route.extension.length);
   const parts = path === "/" ? [] : path.slice(1).split("/");
