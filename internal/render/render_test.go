@@ -188,5 +188,5 @@ func TestEscaping(t *testing.T) {
 
 // renderPage renders a page without a budget, a request or an origin.
 func renderPage(dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source) ([]byte, error) {
-	return PageWithIslands(nil, dst, site, route, rec, src, nil, "")
+	return PageWithIslands(nil, dst, site, route, rec, src, nil, Publication{})
 }

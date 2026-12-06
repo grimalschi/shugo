@@ -124,6 +124,7 @@ func Export(pages *Pages, public, assets, dir, origin string) (Exported, error) 
 			done.Files += len(screenFiles(site, route))
 		}
 		src := &source{view: v}
+		publication := render.Publication{Origin: origin}
 		files := map[string]struct{}{} // the files of modules the folder has
 		missing := missingSite(site)
 		var body []byte
@@ -133,7 +134,7 @@ func Export(pages *Pages, public, assets, dir, origin string) (Exported, error) 
 			if path == notFound {
 				in = missing
 			}
-			if body, err = build(nil, body[:0], in, route, data, src, nil, origin); err != nil {
+			if body, err = build(nil, body[:0], in, route, data, src, nil, publication); err != nil {
 				return fmt.Errorf("page %s: %w", path, err)
 			}
 			name := pageFile(site, route, path)

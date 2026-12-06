@@ -10,13 +10,16 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/grimalschi/shugo/internal/render"
 )
 
 // Sites serves the published projects listed in a configuration file.
@@ -34,8 +37,8 @@ type Sites struct {
 }
 
 type hostedSite struct {
-	project *hostedProject // nil when the host has no available release
-	origin  string
+	project     *hostedProject // nil when the host has no available release
+	publication render.Publication
 }
 
 type hostedProject struct {
@@ -86,7 +89,7 @@ func (s *Sites) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer project.requests.Done()
-	project.server.serveHTTP(w, r, site.origin)
+	project.server.serveHTTP(w, r, site.publication)
 }
 
 // Close stops watching the configuration and closes the projects once their
@@ -135,22 +138,23 @@ func (s *Sites) watch() {
 }
 
 type siteBinding struct {
-	folder string
-	host   string
-	origin string
+	folder      string
+	host        string
+	publication render.Publication
 }
 
-func readSiteConfig(path string) ([]siteBinding, error) {
-	file, err := os.Open(path)
+func readSiteConfig(filename string) ([]siteBinding, error) {
+	file, err := os.Open(filename)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 	var config struct {
 		Sites []struct {
-			Site   string  `json:"site"`
-			Folder string  `json:"folder"`
-			Origin *string `json:"origin"`
+			Site   string             `json:"site"`
+			Folder string             `json:"folder"`
+			Origin *string            `json:"origin"`
+			Inject []render.Injection `json:"inject"`
 		} `json:"sites"`
 	}
 	decoder := json.NewDecoder(file)
@@ -185,11 +189,25 @@ func readSiteConfig(path string) ([]siteBinding, error) {
 		if strings.TrimSpace(entry.Folder) == "" {
 			return nil, fmt.Errorf("site %d (%s): folder is required", i+1, host)
 		}
+		for j, injection := range entry.Inject {
+			route := injection.Route
+			if route != "*" && (!strings.HasPrefix(route, "/") || path.Clean(route) != route ||
+				strings.IndexFunc(route, unicode.IsControl) >= 0) {
+				return nil, fmt.Errorf("site %d (%s): inject rule %d: route must be * or a canonical route pattern", i+1, host, j+1)
+			}
+			if injection.Head == "" && injection.Body == "" {
+				return nil, fmt.Errorf("site %d (%s): inject rule %d: head or body must contain markup", i+1, host, j+1)
+			}
+		}
 		folder := entry.Folder
 		if !filepath.IsAbs(folder) {
-			folder = filepath.Join(filepath.Dir(path), folder)
+			folder = filepath.Join(filepath.Dir(filename), folder)
 		}
-		bindings = append(bindings, siteBinding{folder: filepath.Clean(folder), host: host, origin: origin})
+		bindings = append(bindings, siteBinding{
+			folder:      filepath.Clean(folder),
+			host:        host,
+			publication: render.Publication{Origin: origin, Inject: entry.Inject},
+		})
 		seen[host] = true
 	}
 	return bindings, nil
@@ -294,7 +312,7 @@ func (s *Sites) reload() error {
 				project = candidate
 			}
 		}
-		byHost[binding.host] = hostedSite{project: project, origin: binding.origin}
+		byHost[binding.host] = hostedSite{project: project, publication: binding.publication}
 		if project != nil {
 			projects[project.server.Root] = project
 		}

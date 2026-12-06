@@ -38,17 +38,33 @@ type Island struct {
 	Request map[string]string `json:"request,omitempty"` // prop name to data source
 }
 
+// Publication sets how a built page is shown at a given host.
+type Publication struct {
+	Origin string      // the public origin for URLs in the page
+	Inject []Injection // HTML fragments in configuration order
+}
+
+// Injection adds HTML to a compiled route. Route can be "*" for all documents.
+type Injection struct {
+	Route string `json:"route"`
+	Head  string `json:"head,omitempty"`
+	Body  string `json:"body,omitempty"`
+}
+
+func (i Injection) matches(pattern string) bool {
+	return i.Route == "*" || i.Route == pattern
+}
+
 // PageWithIslands appends a page of a route to dst. A page of templates is
 // HTML: the page in its layouts, inside the shell of the site. A module gives
 // a file of its own type, written as it is. It stays within the budget, and
 // for a request that can change the input of an island, replace gives such an
-// island its markup for the request before it is written. The origin fills
-// URLs that need the publication address.
-func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error, origin string) ([]byte, error) {
+// island its markup for the request before it is written.
+func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int, rec *record.Record, src Source, replace func(*Island) error, publication Publication) ([]byte, error) {
 	if route < 0 || route >= len(site.Routes) {
 		return dst, fmt.Errorf("the page is of route %d, which the site does not have", route)
 	}
-	r := renderer{budget: budget, site: site, route: route, src: src, out: dst, start: len(dst), replace: replace, origin: origin}
+	r := renderer{budget: budget, site: site, route: route, src: src, out: dst, start: len(dst), replace: replace, origin: publication.Origin}
 	if site.FileRoute(route) {
 		if err := r.show(rec, rec.Top, nil); err != nil {
 			return dst, err
@@ -59,7 +75,7 @@ func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int,
 	if spa := site.Routes[route].Spa; spa != nil && spa.Shell != nil {
 		shell = *spa.Shell
 	}
-	shell, err := ShellWithOrigin(shell, origin)
+	shell, err := ShellWithOrigin(shell, publication.Origin)
 	if err != nil {
 		return dst, err
 	}
@@ -70,8 +86,13 @@ func PageWithIslands(budget *Budget, dst []byte, site *skeleton.Site, route int,
 		return dst, err
 	}
 	r.out = append(r.out, site.Mounts["body"]...)
+	for _, injection := range publication.Inject {
+		if injection.matches(site.Routes[route].Pattern) {
+			r.out = append(r.out, injection.Body...)
+		}
+	}
 	r.out = append(r.out, shell.After...)
-	if err := r.putHead(); err != nil {
+	if err := r.putHead(publication.Inject); err != nil {
 		return dst, err
 	}
 	return r.out, nil
@@ -238,8 +259,8 @@ func (r *renderer) fragment(rec *record.Record, f *record.Fragment, from *frame)
 // putHead puts what the blocks of the page give its head into the place of
 // the head in the shell, as Svelte does: in the order the blocks were shown,
 // and of the titles the last one, after the rest. The framework's own markup
-// for the head follows.
-func (r *renderer) putHead() error {
+// for the head follows, then the fragments configured for this host.
+func (r *renderer) putHead(injections []Injection) error {
 	body := len(r.out)
 	// A shared block inside <svelte:head> may give the head too: the list
 	// grows while it is shown.
@@ -249,10 +270,16 @@ func (r *renderer) putHead() error {
 		}
 	}
 	r.out = append(r.out, r.title...)
-	if spa := r.site.Routes[r.route].Spa; spa != nil {
+	route := &r.site.Routes[r.route]
+	if spa := route.Spa; spa != nil {
 		r.out = append(r.out, spa.Head...)
 	} else {
 		r.out = append(r.out, r.site.Mounts["head"]...)
+	}
+	for _, injection := range injections {
+		if injection.matches(route.Pattern) {
+			r.out = append(r.out, injection.Head...)
+		}
 	}
 	if len(r.out)-r.start > maxOutput {
 		return errors.New("the page is too large")

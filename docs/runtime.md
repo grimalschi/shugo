@@ -36,11 +36,13 @@ The server reads the page records needed by each request.
 6. Resolve a shared block placeholder with one lookup for its record. Reuse the record if the same page shows the block again.
 7. Resolve a snippet placeholder inside a shared block with the blocks supplied by its caller. The reference to the shared block identifies those blocks.
 8. At an island placeholder, write the stored HTML, hydration data, and browser module link. If a `request:` binding connects the island to search and the URL contains search parameters, read the index version in the same transaction. Query it with those parameters and render the island with its SSR program.
-9. Write any framework markup for the body, such as the development reload script, followed by the last shell fragment.
-10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link, or for the document of an SPA the markup its route has. [Page head](blocks.md#page-head)
+9. Write any framework markup for the body, such as the development reload script, then append the configured body fragments and the last shell fragment.
+10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link, or for the document of an SPA the markup its route has. Append the configured head fragments. [Page head](blocks.md#page-head)
 11. Close the read transaction and return the connection to the pool.
 
 A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. While the site is computed, `page.url` stands at an address no site has, and the record keeps a placeholder where file-route text and static Svelte markup write its origin. The renderer fills those and the document's `%shugo.origin%` using the host's configured publication origin. [Publication origin](../spec/cli.md#publication-origin)
+
+With `shugo serve -config`, each host can use `inject` to add fragments to rendered HTML documents. Rules match the document's compiled route pattern or `*` for all documents. The renderer adds matching fragments in configuration order at each insertion point. A configuration reload applies changes to the existing build. For a `200` response, the ETag reflects the complete HTML, including the inserted fragments. [Injecting HTML](../spec/cli.md#injecting-html)
 
 The entire response uses one snapshot, even if an update commits while it is being assembled. The next request sees the committed state automatically.
 

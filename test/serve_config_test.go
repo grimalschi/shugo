@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/grimalschi/shugo/internal/cli"
 	"github.com/grimalschi/shugo/internal/project"
+	"github.com/grimalschi/shugo/internal/server"
 )
 
 func TestServeConfig(t *testing.T) {
@@ -47,7 +49,7 @@ func TestServeConfig(t *testing.T) {
 		}
 	}
 	write(`{"sites":[
-		{"folder":"./shop","site":"http://shop.example.com"},
+		{"folder":"./shop","site":"http://shop.example.com","inject":[{"route":"*","head":"<!-- hosted shop -->"}]},
 		{"folder":"./missing","site":"http://missing.example.org"},
 		{"folder":"./corrupt","site":"http://broken.example.org"},
 		{"folder":"./journal","site":"http://journal.example.net"}
@@ -141,6 +143,7 @@ func TestServeConfig(t *testing.T) {
 	}
 
 	expect("SHOP.example.com.:8080", "/", http.StatusOK, "<h1>shop</h1>")
+	expect("shop.example.com", "/", http.StatusOK, "<!-- hosted shop -->")
 	expect("journal.example.net", "/", http.StatusOK, "<h1>journal</h1>")
 	expect("shop.example.com", "/name.txt", http.StatusOK, "shop")
 	expect("journal.example.net", "/name.txt", http.StatusOK, "journal")
@@ -187,6 +190,157 @@ func TestServeConfig(t *testing.T) {
 	expect("store.example.com", "/", http.StatusOK, "<h1>replacement</h1>")
 	expect("journal.example.net", "/", http.StatusOK, "<h1>journal</h1>")
 	expect("duplicate.example.com", "/", http.StatusNotFound, "")
+}
+
+func TestServeConfigInject(t *testing.T) {
+	s := newSite(t, `
+-- shugo.json --
+{"redirects":{"/admin/old":"/admin"}}
+-- src/document.html --
+<html><head>%shugo.head%</head><body>%shugo.body%</body></html>
+-- src/pages/index.svelte --
+<h1>Shop</h1>
+-- src/pages/products/[id].svelte --
+<script module>
+export const getStaticPaths = () => [{ params: { id: "7" } }]
+</script>
+<h1>Shop product</h1>
+-- src/pages/login.spa.svelte --
+<h1>Login</h1>
+-- src/pages/standalone.html.ts --
+export function GET() { return "<html><head></head><body>File route</body></html>" }
+-- src/pages/admin.spa/document.html --
+<html><head>%shugo.head%</head><body data-surface="admin">%shugo.body%</body></html>
+-- src/pages/admin.spa/index.svelte --
+<h1>Admin</h1>
+-- src/pages/admin.spa/products/[id].svelte --
+<h1>Product</h1>
+-- public/admin/report.html --
+<h1>Report</h1>
+`)
+	s.build()
+	if err := s.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(s.root, "src")); err != nil {
+		t.Fatal(err)
+	}
+
+	config := filepath.Join(s.root, "serve.json")
+	write := func(settings string) {
+		t.Helper()
+		contents := `{"sites":[
+			{"folder":".","site":"http://admin.example", "origin":"https://shop.example"` + settings + `},
+			{"folder":".","site":"http://shop.example", "origin":"https://shop.example"}
+		]}`
+		replacement := config + ".tmp"
+		if err := os.WriteFile(replacement, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(replacement, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`,"inject":[
+		{"route":"*","head":"<!-- inject first -->","body":"<!-- inject body -->"},
+		{"route":"/admin","head":"<script src=\"/__creai/admin-navigation.js\"></script>","body":"<!-- inject admin -->"},
+		{"route":"*","head":"<!-- inject last -->"},
+		{"route":"/products/[id]","head":"<!-- inject product -->"},
+		{"route":"/products/7","head":"<!-- unexpected -->"}
+	]`)
+	failures := make(chan error, 1)
+	sites, err := server.OpenSites(config, func(err error) {
+		select {
+		case failures <- err:
+		default:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sites.Close)
+
+	request := func(host, path, tag string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://"+host+path, nil)
+		if tag != "" {
+			req.Header.Set("If-None-Match", tag)
+		}
+		res := httptest.NewRecorder()
+		sites.ServeHTTP(res, req)
+		return res
+	}
+	const (
+		firstHead = `<!-- inject first -->`
+		lastHead  = `<!-- inject last -->`
+		adminTag  = `<script src="/__creai/admin-navigation.js"></script>`
+		adminHead = firstHead + adminTag + lastHead
+		otherHead = firstHead + lastHead
+		otherBody = `<!-- inject body -->`
+		adminBody = otherBody + `<!-- inject admin -->`
+	)
+	for _, test := range []struct {
+		host, path             string
+		status                 int
+		headSuffix, bodySuffix string
+	}{
+		{"admin.example", "/admin", http.StatusOK, adminHead, adminBody},
+		{"admin.example", "/admin/products/7", http.StatusOK, adminHead, adminBody},
+		{"admin.example", "/admin/unknown", http.StatusNotFound, adminHead, adminBody},
+		{"admin.example", "/admin/report.html", http.StatusOK, "", ""},
+		{"admin.example", "/admin/old", http.StatusMovedPermanently, "", ""},
+		{"admin.example", "/standalone.html", http.StatusOK, "", ""},
+		{"admin.example", "/login", http.StatusOK, otherHead, otherBody},
+		{"admin.example", "/", http.StatusOK, otherHead, otherBody},
+		{"admin.example", "/products/7", http.StatusOK, otherHead + `<!-- inject product -->`, otherBody},
+		{"shop.example", "/admin", http.StatusOK, "", ""},
+	} {
+		res := request(test.host, test.path, "")
+		document := res.Body.String()
+		hasGlobalHead := strings.Contains(document, firstHead)
+		hasGlobalBody := strings.Contains(document, otherBody)
+		if res.Code != test.status || strings.Contains(document, "<!-- unexpected -->") ||
+			hasGlobalHead != (test.headSuffix != "") || hasGlobalBody != (test.bodySuffix != "") ||
+			strings.Contains(document, adminTag) != (test.headSuffix == adminHead) ||
+			(test.headSuffix != "" && !strings.Contains(document, test.headSuffix+"</head>")) ||
+			(test.bodySuffix != "" && !strings.Contains(document, test.bodySuffix+"</body>")) {
+			t.Errorf("%s%s: got status %d and body %q, want status %d, head ending %q and body ending %q", test.host, test.path, res.Code, document, test.status, test.headSuffix, test.bodySuffix)
+		}
+	}
+
+	tag := request("admin.example", "/admin", "").Header().Get("ETag")
+	plainTag := request("shop.example", "/admin", "").Header().Get("ETag")
+	if tag == "" || plainTag == "" || tag == plainTag {
+		t.Fatalf("ETags with and without injected HTML: %q and %q", tag, plainTag)
+	}
+
+	write(`,"inject":[{"route":"/admin"}]`)
+	select {
+	case err := <-failures:
+		if !strings.Contains(err.Error(), "inject") {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve accepted an inject rule without head or body")
+	}
+	if res := request("admin.example", "/admin", tag); res.Code != http.StatusNotModified {
+		t.Errorf("after an invalid config reload: %d %q", res.Code, res.Body.String())
+	}
+
+	write("")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		res := request("admin.example", "/admin", tag)
+		if res.Code == http.StatusOK {
+			if strings.Contains(res.Body.String(), firstHead) || res.Header().Get("ETag") != plainTag {
+				t.Errorf("after removing inject: tag %q and body %q", res.Header().Get("ETag"), res.Body.String())
+			}
+			break
+		}
+		if res.Code != http.StatusNotModified || time.Now().After(deadline) {
+			t.Fatalf("serve did not reload the config: %d %q", res.Code, res.Body.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func TestServeConfigRequiresHTTP(t *testing.T) {

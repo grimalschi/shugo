@@ -83,7 +83,15 @@ shugo serve -config ./serve.json
 ```json
 {
   "sites": [
-    { "folder": "./shop", "site": "http://shop.internal", "origin": "https://shop.example.com" },
+    {
+      "folder": "./shop",
+      "site": "http://shop.internal",
+      "origin": "https://shop.example.com",
+      "inject": [
+        { "route": "*", "body": "<script src=\"/analytics.js\" defer></script>" },
+        { "route": "/admin", "head": "<script src=\"/admin-navigation.js\"></script>" }
+      ]
+    },
     { "folder": "./journal", "site": "http://journal.example.net" }
   ]
 }
@@ -98,6 +106,14 @@ Set `origin` to the public address when it differs from the `site` used to route
 Shugo watches the configuration file and applies a valid replacement in one step. If the file is unavailable or a new configuration is invalid, Shugo logs the error and keeps serving the previous sites. An empty `sites` array removes every site and leaves the listener running.
 
 Shugo opens new releases independently at startup and on configuration changes. If a build cannot be opened, Shugo logs the hostname and folder and continues serving the other sites. The affected host keeps its previous release when one exists. A configured host without an active release returns `503`. To retry after repairing a build, save the configuration file again.
+
+#### Injecting HTML
+
+Each site can set `inject` to an array of rules that add trusted HTML to documents Shugo renders for that host. Set `route` to `*` for every rendered document or use the exact, case-sensitive [compiled route pattern](#the-routes-and-paths-of-a-site). For example, `/products/[slug]` matches every rendered product page and `/admin` matches the SPA document at its base route and screens, including its `404` response for a missing screen. A rule can name a route that is absent from the build.
+
+Supply HTML in `head`, `body`, or both, with at least one nonempty string. Shugo appends matching fragments as written at each document placeholder in array order. `head` follows the assembled head content at `%shugo.head%` and `body` follows the page and framework content at `%shugo.body%`.
+
+Shugo serves public files and generated file routes, including `.html` files, directly from their file content. Changes to `inject` apply to existing builds on configuration reload.
 
 ### The routes and paths of a site
 

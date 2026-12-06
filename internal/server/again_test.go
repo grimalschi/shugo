@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/grimalschi/shugo/internal/record"
+	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/skeleton"
 	"github.com/grimalschi/shugo/internal/store"
 )
@@ -58,7 +59,7 @@ func TestNothingIsLeftOfAReading(t *testing.T) {
 				meanwhile()
 			}
 			return nil
-		}, "")
+		}, render.Publication{})
 		if err != nil {
 			t.Fatal(err)
 		}

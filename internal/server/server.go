@@ -14,6 +14,7 @@ import (
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/onlyread"
 	"github.com/grimalschi/shugo/internal/project"
+	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/store"
 )
 
@@ -61,10 +62,10 @@ const notFound = "/404"
 var buffers = sync.Pool{New: func() any { return new([]byte) }}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.serveHTTP(w, r, s.Origin)
+	s.serveHTTP(w, r, render.Publication{Origin: s.Origin})
 }
 
-func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, origin string) {
+func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, publication render.Publication) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "this site only answers GET and HEAD", http.StatusMethodNotAllowed)
@@ -118,7 +119,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, origin string
 	if s.Search != nil && r.URL.RawQuery != "" {
 		forRequest = func() replaceIsland { return s.forRequest(ctx, r.URL, &filtered) }
 	}
-	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest, origin)
+	page, err := s.Pages.render(ctx, (*buffer)[:0], address, forRequest, publication)
 	if errors.Is(err, errSearchTooLong) {
 		http.Error(w, errSearchTooLong.Error(), http.StatusRequestURITooLong)
 		return
@@ -163,7 +164,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, origin string
 	if document == "" {
 		document, status, forRequest = notFound, http.StatusNotFound, nil
 	}
-	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest, origin)
+	page, err = s.Pages.render(ctx, (*buffer)[:0], document, forRequest, publication)
 	if err != nil {
 		s.fail(w, err)
 		return
