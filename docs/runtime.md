@@ -42,7 +42,7 @@ The server reads the page records needed by each request.
 
 A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. While the site is computed, `page.url` stands at an address no site has, and the record keeps a placeholder where file-route text and static Svelte markup write its origin. The renderer fills those and the document's `%shugo.origin%` using the host's configured publication origin. [Publication origin](../spec/cli.md#publication-origin)
 
-With `shugo serve -config`, each host can use `inject` to add fragments to rendered HTML documents. Rules match the document's compiled route pattern or `*` for all documents. The renderer adds matching fragments in configuration order at each insertion point. A configuration reload applies changes to the existing build. For a `200` response, the ETag reflects the complete HTML, including the inserted fragments. [Injecting HTML](../spec/cli.md#injecting-html)
+A site entry in the configuration file for `serve` or `dev` can supply trusted HTML fragments for the renderer. Rules match the document's compiled route pattern or `*` for all documents. The renderer adds matching fragments in configuration order at each insertion point. For a `200` response, the ETag reflects the complete HTML, including the inserted fragments. [Injecting HTML](../spec/cli.md#injecting-html)
 
 The entire response uses one snapshot, even if an update commits while it is being assembled. The next request sees the committed state automatically.
 

@@ -24,6 +24,8 @@ type Server struct {
 	Pages *Pages
 	// Origin is the public address when serving a single site.
 	Origin string
+	// Inject adds caller-provided HTML to rendered documents of a single site.
+	Inject []render.Injection
 	// Root is the folder of the project: its files of the public folder are
 	// published as they are, and those the compiler made, under
 	// compile.AssetsURL.
@@ -62,7 +64,7 @@ const notFound = "/404"
 var buffers = sync.Pool{New: func() any { return new([]byte) }}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.serveHTTP(w, r, render.Publication{Origin: s.Origin})
+	s.serveHTTP(w, r, render.Publication{Origin: s.Origin, Inject: s.Inject})
 }
 
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, publication render.Publication) {

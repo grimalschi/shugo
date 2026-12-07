@@ -143,6 +143,18 @@ type siteBinding struct {
 	publication render.Publication
 }
 
+// ReadDevelopmentConfig reads a site and its publication settings for dev.
+func ReadDevelopmentConfig(filename string) (string, render.Publication, error) {
+	sites, err := readSiteConfig(filename)
+	if err != nil {
+		return "", render.Publication{}, err
+	}
+	if len(sites) != 1 {
+		return "", render.Publication{}, errors.New("development configuration must contain exactly one site")
+	}
+	return sites[0].folder, sites[0].publication, nil
+}
+
 func readSiteConfig(filename string) ([]siteBinding, error) {
 	file, err := os.Open(filename)
 	if err != nil {

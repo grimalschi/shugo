@@ -44,7 +44,7 @@ The directory is the site project. It defaults to the current directory.
 | `-addr address` | Set the listen address for `serve` and `dev`. The default is `localhost:4321`. |
 | `-site origin` | Set the [publication origin](#publication-origin) in single-project `serve`, `dev`, or `export`. |
 | `-sandbox` | With single-project `serve`, restrict the process to read-only access to the project using Linux Landlock. Startup fails if the policy cannot be applied. [Runtime in a sandbox](../docs/runtime-sandbox.md#landlock) |
-| `-config file` | With `serve`, read the list of built sites to serve from a JSON file. |
+| `-config file` | Read the [sites for `serve`](#serving-multiple-sites) or the [site for `dev`](#development-configuration) from a JSON file. |
 | `-out directory` | Set the export directory. The default is `_build/dist`. |
 
 A command reports options it cannot use as errors. See [decision 27](decisions.md#27-commands).
@@ -72,7 +72,7 @@ shugo serve -site https://shop.example.com ./shop
 shugo export -site https://shop.example.com ./shop
 ```
 
-Single-project `serve` and `dev` use their local HTTP listener address by default. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. Use `-config` with an origin per site for multi-site serving. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
+Without `-config`, `serve` and `dev` use their local HTTP listener address by default. With `-config`, a project uses its configured `origin` or `site`. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
 
 ### Serving multiple sites
 
@@ -107,13 +107,21 @@ Shugo watches the configuration file and applies a valid replacement in one step
 
 Shugo opens new releases independently at startup and on configuration changes. If a build cannot be opened, Shugo logs the hostname and folder and continues serving the other sites. The affected host keeps its previous release when one exists. A configured host without an active release returns `503`. To retry after repairing a build, save the configuration file again.
 
-#### Injecting HTML
+### Development configuration
 
-Each site can set `inject` to an array of rules that add trusted HTML to documents Shugo renders for that host. Set `route` to `*` for every rendered document or use the exact, case-sensitive [compiled route pattern](#the-routes-and-paths-of-a-site). For example, `/products/[slug]` matches every rendered product page and `/admin` matches the SPA document at its base route and screens, including its `404` response for a missing screen. A rule can name a route that is absent from the build.
+Use the same configuration file with exactly one site entry to develop a project. The file supplies the project folder and its rendering settings. Pass the file in place of the positional project folder and `-site`. The listener still comes from `-addr` and serves the project on any request host. Development mode reads the configuration at startup. For example, run it with a `serve.json` containing just the `shop` entry above.
+
+```sh
+shugo dev -config ./serve.json
+```
+
+### Injecting HTML
+
+Set `inject` on a site entry to add trusted HTML to rendered documents. Set `route` to `*` for every rendered document or use the exact, case-sensitive [compiled route pattern](#the-routes-and-paths-of-a-site). For example, `/products/[slug]` matches every rendered product page and `/admin` matches the SPA document at its base route and screens, including its `404` response for a missing screen. A rule can name a route that is absent from the build.
 
 Supply HTML in `head`, `body`, or both, with at least one nonempty string. Shugo appends matching fragments as written at each document placeholder in array order. `head` follows the assembled head content at `%shugo.head%` and `body` follows the page and framework content at `%shugo.body%`.
 
-Shugo serves public files and generated file routes, including `.html` files, directly from their file content. Changes to `inject` apply to existing builds on configuration reload.
+Shugo serves public files and generated file routes, including `.html` files, directly from their file content. With `serve -config`, changes to `inject` apply to existing builds on configuration reload.
 
 ### The routes and paths of a site
 

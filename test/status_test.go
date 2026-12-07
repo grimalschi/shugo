@@ -233,9 +233,14 @@ type development struct {
 // once it has told where it answers.
 func startDev(t *testing.T, root string) *development {
 	t.Helper()
+	return startDevWithArgs(t, root, root)
+}
+
+func startDevWithArgs(t *testing.T, root string, options ...string) *development {
+	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	d := &development{t: t, stop: stop, done: make(chan int, 1)}
-	arguments := []string{"dev", "-addr", "127.0.0.1:0", root}
+	arguments := append([]string{"dev", "-addr", "127.0.0.1:0"}, options...)
 	if runtime := os.Getenv("SHUGO_RUNTIME"); runtime != "" {
 		arguments = append(arguments, "-runtime", runtime)
 	}

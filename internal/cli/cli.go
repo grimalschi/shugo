@@ -30,6 +30,7 @@ import (
 	"github.com/grimalschi/shugo/internal/compile"
 	"github.com/grimalschi/shugo/internal/evaluate"
 	"github.com/grimalschi/shugo/internal/project"
+	"github.com/grimalschi/shugo/internal/render"
 	"github.com/grimalschi/shugo/internal/server"
 	"github.com/grimalschi/shugo/internal/store"
 )
@@ -85,7 +86,7 @@ The folder is the project; without it, the current one. Options:
   -runtime NAME  what runs the JavaScript of the project: bun or node
                  (default: the "runtime" of shugo.json, else bun if installed)
   -addr ADDRESS  where serve and dev listen (default localhost:4321)
-  -config FILE   with serve: read the sites and their addresses from a JSON file
+  -config FILE   read the sites for serve or the one site for dev from a JSON file
   -site ORIGIN   public HTTP or HTTPS origin for single-project serve, dev and export
   -sandbox       with single-project serve: restrict filesystem access with Linux Landlock
   -out FOLDER    where export writes (default _build/dist in the project)
@@ -100,7 +101,7 @@ var options = map[string][]string{
 	"update": {"json", "check", "runtime", "since", "table", "dev"},
 	"serve":  {"addr", "config", "sandbox", "site"},
 	"export": {"json", "out", "site"},
-	"dev":    {"addr", "runtime", "site"},
+	"dev":    {"addr", "config", "runtime", "site"},
 	"status": {"json", "pages", "runtime"},
 	"site":   {"json", "dev", "route", "after", "limit"},
 	"check":  {"runtime"},
@@ -203,7 +204,7 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	}
 	if hasSite {
 		if hasConfig {
-			fmt.Fprintln(stderr, "shugo serve cannot use -site with -config")
+			fmt.Fprintf(stderr, "shugo %s cannot use -site with -config\n", arguments[0])
 			return 2
 		}
 		origin, err := server.ParseOrigin(c.origin)
@@ -220,13 +221,23 @@ func Run(ctx context.Context, arguments []string, stdout, stderr io.Writer) int 
 	var err error
 	if hasConfig {
 		if len(rest) != 0 || c.config == "" {
-			fmt.Fprintln(stderr, "shugo serve -config takes a non-empty file path and no project folder")
+			fmt.Fprintf(stderr, "shugo %s -config takes a non-empty file path and no project folder\n", arguments[0])
 			return 2
 		}
 		if c.sandbox {
 			fmt.Fprintln(stderr, "shugo serve -sandbox requires a single project folder and cannot be used with -config")
 			return 2
 		}
+		if arguments[0] == "dev" {
+			folder, publication, err := server.ReadDevelopmentConfig(c.config)
+			if err != nil {
+				c.report(fmt.Errorf("%s: %w", c.config, err))
+				return 1
+			}
+			dir, c.origin, c.inject = folder, publication.Origin, publication.Inject
+		}
+	}
+	if hasConfig && arguments[0] == "serve" {
 		err = c.serveConfigured()
 	} else if c.project, err = open(dir); err == nil {
 		if c.runtime != "" {
@@ -265,6 +276,7 @@ type command struct {
 	addr, out      string
 	sandbox        bool
 	config         string
+	inject         []render.Injection // with dev -config
 	origin         string
 	runtime        string
 	// quiet keeps the warnings of an update from being printed: status

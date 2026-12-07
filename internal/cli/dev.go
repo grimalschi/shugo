@@ -140,7 +140,7 @@ func (c *command) dev() error {
 	// that status asks it rather than computing the site beside it. Until
 	// the first update ends, every request waits: the store may hold the
 	// site of another state of the project.
-	site := &server.Server{Pages: pages, Live: live}
+	site := &server.Server{Pages: pages, Live: live, Inject: c.inject}
 	defer c.equip(site)()
 	listener, err := net.Listen("tcp", c.addr)
 	if err != nil {
