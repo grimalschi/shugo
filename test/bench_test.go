@@ -57,7 +57,7 @@ func BenchmarkRender(b *testing.B) {
 	bytes := 0
 	b.ResetTimer()
 	for i := range b.N {
-		page, err := s.pages.Render(html[:0], fmt.Sprintf("/products/product-%d", i%size+1))
+		page, err := s.pages.Render(html[:0], fmt.Sprintf("/products/product-%d", i%size+1), "")
 		if err != nil || !page.Found {
 			b.Fatal(err, page.Found)
 		}

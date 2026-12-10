@@ -106,7 +106,7 @@ func TestFilesOfModules(t *testing.T) {
 	// An export writes a file by its address, and removes the file of a
 	// page that went away by its name.
 	out := filepath.Join(s.root, "dist")
-	s.export(out)
+	s.exportAt(out, publishedAt)
 	exported := func(name string) bool {
 		_, err := os.Stat(filepath.Join(out, filepath.FromSlash(name)))
 		return err == nil
@@ -117,16 +117,22 @@ func TestFilesOfModules(t *testing.T) {
 		}
 	}
 	s.changed(`DELETE FROM products WHERE slug = 'bowl'`, "sitemap")
-	if done := s.export(out); done.Removed != 2 || exported("api/bowl.json") || exported("products/bowl.html") {
+	if done := s.exportAt(out, publishedAt); done.Removed != 2 || exported("api/bowl.json") || exported("products/bowl.html") {
 		t.Errorf("after the bowl is gone: %+v", done)
 	}
 
 	// An export after the project has changed builds every page; it knows
-	// from its list which files the modules gave before.
+	// from its list which files the modules gave before. The module of
+	// robots.txt is gone, so the export writes its own in its place; the
+	// sitemap stays the project's, and the export makes no files of one.
 	s.remove("src/pages/robots.txt.ts")
 	s.build()
-	if done := s.export(out); exported("robots.txt") || !exported("sitemap.xml") || done.Removed != 1 {
+	done := s.exportAt(out, publishedAt)
+	if !exported("robots.txt") || !exported("sitemap.xml") || exported("sitemap-products-slug-1.xml") || done.Removed != 1 || done.Written != 1 {
 		t.Errorf("after robots.txt.ts is gone: %+v", done)
+	}
+	if robots, _ := os.ReadFile(filepath.Join(out, "robots.txt")); string(robots) != "User-agent: *\nAllow: /\n\nSitemap: "+publishedAt+"/sitemap.xml\n" {
+		t.Errorf("robots.txt of the export: %q", robots)
 	}
 }
 
@@ -135,7 +141,7 @@ func TestFileMistakes(t *testing.T) {
 	for _, c := range []struct{ name, files, want string }{
 		{"a module without the type of its file", `
 -- src/pages/data.ts --
-export function GET() { return "x" }`, "src/pages/data.ts:1:1: a module among the pages gives a file of the site, and its name tells the type of that file before .ts: sitemap.xml.ts gives /sitemap.xml; a module of helpers goes to src/lib/, or its name starts with _"},
+export function GET() { return "x" }`, "src/pages/data.ts:1:1: a module among the pages gives a file of the site, and its name tells the type of that file before .ts: feed.xml.ts gives /feed.xml; a module of helpers goes to src/lib/, or its name starts with _"},
 		{"a template and a module with one address", `
 -- src/pages/feed.xml.svelte --
 <p>x</p>

@@ -19,8 +19,7 @@ import (
 
 // A shop whose lists have every kind of route: pages and files, parameters,
 // rests that take nothing or several parts, a route without pages, and the
-// page for missing addresses and an SPA, which are not listed. lists.json
-// writes what site.routes() and site.paths() give the code of the site.
+// page for missing addresses and an SPA, which are not listed.
 const listsProject = `
 -- src/pages/index.svelte --
 <h1>Shop</h1>
@@ -51,13 +50,6 @@ const listsProject = `
 -- src/pages/variants/[id].json.ts --
 export const getStaticPaths = () => [{ params: { id: "cup" } }]
 export const GET = () => "{}"
--- src/pages/lists.json.ts --
-import { site } from "shugo"
-
-export const GET = () => JSON.stringify({
-  routes: site.routes(),
-  paths: Object.fromEntries(site.routes().map(({ route }) => [route, site.paths(route)])),
-})
 `
 
 // listedBy runs shugo site with -json and reads what it tells into into.
@@ -72,19 +64,12 @@ func listedBy(t *testing.T, into any, arguments ...string) {
 	}
 }
 
-// shugo site tells the routes of the built site and the paths of their pages
-// as site.routes() and site.paths() give them to its code, the paths in
-// portions. It reads a built site without its sources, as serve does.
+// shugo site tells the routes of the built site and the paths of their
+// pages, the paths in portions. It reads a built site without its sources, as
+// serve does.
 func TestSiteCommand(t *testing.T) {
 	s := newSite(t, listsProject)
 	s.build()
-	var own struct {
-		Routes []server.Route
-		Paths  map[string][]server.Path
-	}
-	if err := json.Unmarshal([]byte(s.page("/lists.json")), &own); err != nil {
-		t.Fatal(err)
-	}
 	s.store.Close()
 	if err := os.RemoveAll(filepath.Join(s.root, "src")); err != nil {
 		t.Fatal(err)
@@ -94,28 +79,25 @@ func TestSiteCommand(t *testing.T) {
 		{Route: "/bulk/[id]", File: "src/pages/bulk/[id].svelte", Count: 1005},
 		{Route: "/docs/[...path]", File: "src/pages/docs/[...path].svelte", Count: 2},
 		{Route: "/items/[slug]", File: "src/pages/items/[slug].svelte", Count: 3},
-		{Route: "/lists.json", File: "src/pages/lists.json.ts", Count: 1},
 		{Route: "/none/[slug]", File: "src/pages/none/[slug].svelte", Count: 0},
 		{Route: "/variants/[id].json", File: "src/pages/variants/[id].json.ts", Count: 1},
-	}
-	if !reflect.DeepEqual(own.Routes, wantRoutes) {
-		t.Fatalf("site.routes(): %+v", own.Routes)
 	}
 	var routes []server.Route
 	if listedBy(t, &routes, s.root); !reflect.DeepEqual(routes, wantRoutes) {
 		t.Errorf("routes: %+v", routes)
 	}
-	// Every route, whole, as the code of the site reads it.
+	// Every route, whole: as many paths as it has pages, a portion at most.
 	for _, route := range wantRoutes {
 		var got server.Paths
 		listedBy(t, &got, "-route", route.Route, s.root)
-		want := own.Paths[route.Route]
-		if route.Count > server.MaxPaths {
-			want = want[:server.MaxPaths]
+		if len(got.Paths) != min(route.Count, server.MaxPaths) || got.HasMore != (route.Count > server.MaxPaths) {
+			t.Errorf("%s: %d paths, more %v, of %d pages", route.Route, len(got.Paths), got.HasMore, route.Count)
 		}
-		if len(got.Paths) != len(want) || got.HasMore != (route.Count > server.MaxPaths) || (len(want) > 0 && !reflect.DeepEqual(got.Paths, want)) {
-			t.Errorf("%s: %d paths, more %v, want %d: %+v", route.Route, len(got.Paths), got.HasMore, len(want), got.Paths[:min(len(got.Paths), 3)])
-		}
+	}
+	var bulk server.Paths
+	listedBy(t, &bulk, "-route", "/bulk/[id]", s.root)
+	if first, last := bulk.Paths[0], bulk.Paths[len(bulk.Paths)-1]; first.Path != "/bulk/0000" || first.Params["id"] != "0000" || last.Path != "/bulk/0999" {
+		t.Errorf("the first portion of /bulk/[id]: from %+v to %+v", first, last)
 	}
 	// Portions go on after the last path of the one before.
 	for _, c := range []struct {
@@ -143,7 +125,7 @@ func TestSiteCommand(t *testing.T) {
 
 	// In words, for people and agents.
 	var words strings.Builder
-	words.WriteString("1013 pages in 7 routes\n")
+	words.WriteString("1012 pages in 6 routes\n")
 	for _, r := range wantRoutes {
 		fmt.Fprintf(&words, "  %-19s  %s", r.Route, r.File)
 		if r.Count != 1 || strings.Contains(r.Route, "[") {

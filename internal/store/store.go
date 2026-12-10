@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -41,20 +42,22 @@ const Filename = "store.db"
 // A record of a page is HTML, a kilobyte or a few. The table of pages has
 // rowids so that a record stays on the page of the file with its row: a
 // table without them keeps a quarter of a page of the file there, and the
-// rest of a row on pages of its own, mostly empty.
-const layout = "8"
+// rest of a row on pages of its own, mostly empty. The lists of a site and its
+// sitemap are read of the index page_route alone, without a record.
+const layout = "9"
 
 const schema = `
 CREATE TABLE meta   (name TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
-CREATE TABLE page   (path TEXT PRIMARY KEY, hash BLOB NOT NULL, record BLOB NOT NULL, route INTEGER NOT NULL, reads BLOB NOT NULL, version INTEGER NOT NULL);
-CREATE TABLE shared (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, hash BLOB NOT NULL, record BLOB NOT NULL, reads BLOB NOT NULL, version INTEGER NOT NULL);
+CREATE TABLE page   (path TEXT PRIMARY KEY, route INTEGER NOT NULL, noindex INTEGER NOT NULL DEFAULT 0, hash BLOB NOT NULL, record BLOB NOT NULL, reads BLOB NOT NULL, version INTEGER NOT NULL);
+CREATE TABLE shared (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, noindex INTEGER NOT NULL DEFAULT 0, hash BLOB NOT NULL, record BLOB NOT NULL, reads BLOB NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE gone   (path TEXT PRIMARY KEY, route INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE shows  (shared INTEGER NOT NULL, user TEXT NOT NULL, PRIMARY KEY (shared, user)) WITHOUT ROWID;
 CREATE TABLE route  (id INTEGER PRIMARY KEY, reads BLOB NOT NULL);
 CREATE TABLE shape  (id INTEGER PRIMARY KEY, spec TEXT NOT NULL UNIQUE);
 CREATE TABLE reads  (shape INTEGER NOT NULL, key BLOB NOT NULL, reader TEXT NOT NULL, PRIMARY KEY (shape, key, reader)) WITHOUT ROWID;
 CREATE TABLE plan   (question TEXT PRIMARY KEY) WITHOUT ROWID;
-CREATE INDEX page_route ON page (route);
+CREATE INDEX page_route ON page (route, path, noindex);
+CREATE INDEX shared_noindex ON shared (id) WHERE noindex;
 CREATE INDEX page_version ON page (version);
 CREATE INDEX shared_version ON shared (version);
 CREATE INDEX gone_version ON gone (version);
@@ -449,57 +452,86 @@ func (r *reader) Paths(text string, visit func(path string, route int) error) er
 	return rows.Err()
 }
 
+// Count is how many pages a route has, and how many of them have records that
+// ask search engines not to index the page.
+type Count struct{ Pages, Noindex int }
+
 // RouteCounts returns how many pages each route has, by its number. A route
 // without pages is not among them.
-func (r *reader) RouteCounts(ctx context.Context) (map[int]int, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT route, count(*) FROM page GROUP BY route")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	counts := map[int]int{}
-	for rows.Next() {
-		var route, count int
-		if err := rows.Scan(&route, &count); err != nil {
-			return nil, err
-		}
+func (r *reader) RouteCounts(ctx context.Context) (map[int]Count, error) {
+	counts := map[int]Count{}
+	rows, err := r.db.QueryContext(ctx, "SELECT route, count(*), sum(noindex) FROM page GROUP BY route")
+	return counts, through(rows, err, func() error {
+		var route int
+		var count Count
+		err := rows.Scan(&route, &count.Pages, &count.Noindex)
 		counts[route] = count
-	}
-	return counts, rows.Err()
+		return err
+	})
 }
 
-// fewPages is how many pages a route may have for RoutePaths to take them
-// all by the route and sort them: 22 ms for 10,000 in a store that is shown.
-// The pages of a larger route are read in the order of the addresses,
-// skipping those of other routes among them: 1 to 5 ms for a thousand of
-// 100,000 products, where sorting them all takes 80 ms.
-const fewPages = 10_000
-
 // RoutePaths calls visit with the addresses of the pages of a route that come
-// after one address and before another, in the order of their bytes, at most
-// limit of them. It stops at the first error of visit.
-func (r *reader) RoutePaths(ctx context.Context, route int, after, before string, limit int, visit func(path string) error) error {
-	var pages int
-	err := r.db.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM page WHERE route = ? LIMIT ?)", route, fewPages+1).Scan(&pages)
+// after an address, in the order of their bytes, at most limit of them, and
+// with whether the record of the page asks search engines not to index it.
+func (r *reader) RoutePaths(ctx context.Context, route int, after string, limit int, visit func(path string, noindex bool) error) error {
+	rows, err := r.db.QueryContext(ctx, "SELECT path, noindex FROM page WHERE route = ? AND path > ? ORDER BY path LIMIT ?", route, after, limit)
+	return through(rows, err, func() error {
+		var path string
+		var noindex bool
+		if err := rows.Scan(&path, &noindex); err != nil {
+			return err
+		}
+		return visit(path, noindex)
+	})
+}
+
+// HasPage tells whether there is a page at an address.
+func (r *reader) HasPage(ctx context.Context, path string) (found bool, err error) {
+	err = r.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM page WHERE path = ?)", path).Scan(&found)
+	return found, err
+}
+
+// SharedNoindex calls visit with every shared block whose record asks search
+// engines not to index the pages that show the block.
+func (r *reader) SharedNoindex(ctx context.Context, visit func(id int64) error) error {
+	rows, err := r.db.QueryContext(ctx, "SELECT id FROM shared WHERE noindex")
+	return through(rows, err, func() error {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		return visit(id)
+	})
+}
+
+// ShownBy calls visit with the users of shared blocks, once for every block a
+// user shows. Of a page it tells the route as well, and whether its own record
+// asks search engines not to index it.
+func (r *reader) ShownBy(ctx context.Context, blocks []int64, visit func(user string, route int, noindex bool) error) error {
+	list, err := json.Marshal(blocks)
 	if err != nil {
 		return err
 	}
-	query := "SELECT path FROM page INDEXED BY page_route WHERE route = ? AND path > ? AND path < ? ORDER BY path LIMIT ?"
-	if pages > fewPages {
-		// The + keeps SQLite from taking the pages by their route.
-		query = "SELECT path FROM page WHERE +route = ? AND path > ? AND path < ? ORDER BY path LIMIT ?"
-	}
-	rows, err := r.db.QueryContext(ctx, query, route, after, before, limit)
+	rows, err := r.db.QueryContext(ctx, "SELECT shows.user, ifnull(page.route, -1), ifnull(page.noindex, 0) FROM json_each(?) AS block CROSS JOIN shows ON shows.shared = block.value LEFT JOIN page ON page.path = shows.user", string(list))
+	return through(rows, err, func() error {
+		var user string
+		var route int
+		var noindex bool
+		if err := rows.Scan(&user, &route, &noindex); err != nil {
+			return err
+		}
+		return visit(user, route, noindex)
+	})
+}
+
+// through calls visit at every row a query gave, until the first error.
+func through(rows *sql.Rows, err error, visit func() error) error {
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return err
-		}
-		if err := visit(path); err != nil {
+		if err := visit(); err != nil {
 			return err
 		}
 	}
@@ -642,16 +674,6 @@ func UserShared(user string) (id int64, shared bool) {
 // RouteReader names the list of pages of a route as a reader of data.
 func RouteReader(route int) string { return "@" + strconv.Itoa(route) }
 
-// RouteListShape is the shape of a reading of the list of pages of a route,
-// which site.paths and site.routes of shugo give the code of a site; its key
-// is the number of the route, as RouteListKey writes it. The shapes of questions
-// to the data database are row numbers of SQLite, which start at 1, and
-// SearchResultShape is 0.
-const RouteListShape int64 = -1
-
-// RouteListKey is the key of a reading of the list of pages of a route.
-func RouteListKey(route int) []byte { return strconv.AppendInt(nil, int64(route), 10) }
-
 // ReaderRoute tells whether a reader is the list of pages of a route, and
 // of which.
 func ReaderRoute(reader string) (route int, is bool) {
@@ -751,8 +773,8 @@ func (s *Store) Update() (*Update, error) {
 		&u.keptPage:  "SELECT hash, route, reads FROM page WHERE path = ?",
 		&u.named:     "SELECT id, hash, reads FROM shared WHERE name = ?",
 		&u.name:      "SELECT name FROM shared WHERE id = ?",
-		&u.putPage:   "INSERT INTO page (path, hash, record, route, reads, version) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET hash = excluded.hash, record = excluded.record, route = excluded.route, reads = excluded.reads, version = excluded.version",
-		&u.putShared: "UPDATE shared SET hash = ?, record = ?, reads = ?, version = ? WHERE id = ?",
+		&u.putPage:   "INSERT INTO page (path, route, noindex, hash, record, reads, version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET route = excluded.route, noindex = excluded.noindex, hash = excluded.hash, record = excluded.record, reads = excluded.reads, version = excluded.version",
+		&u.putShared: "UPDATE shared SET noindex = ?, hash = ?, record = ?, reads = ?, version = ? WHERE id = ?",
 		&u.read:      "INSERT OR IGNORE INTO reads (shape, key, reader) VALUES (?, ?, ?)",
 		&u.unread:    "DELETE FROM reads WHERE shape = ? AND key = ? AND reader = ?",
 		&u.show:      "INSERT OR IGNORE INTO shows (shared, user) VALUES (?, ?)",
@@ -881,9 +903,10 @@ func (u *Update) SharedReads(id int64) (reads []byte, err error) {
 }
 
 // PutPage keeps the record of a page in place of the one it had, with the
-// route that gave the page and what it read from the data.
-func (u *Update) PutPage(path string, hash record.Hash, data []byte, route int, reads []byte) error {
-	_, err := u.putPage.Exec(path, hash[:], data, route, orEmpty(reads), u.number)
+// route that gave the page, what it read from the data, and whether the record
+// asks search engines not to index the page.
+func (u *Update) PutPage(path string, hash record.Hash, data []byte, route int, reads []byte, noindex bool) error {
+	_, err := u.putPage.Exec(path, route, noindex, hash[:], data, orEmpty(reads), u.number)
 	return err
 }
 
@@ -913,9 +936,10 @@ func (u *Update) NewShared(name string) (int64, error) {
 }
 
 // PutShared keeps the record of a shared block in place of the one it had,
-// with what it read from the data.
-func (u *Update) PutShared(id int64, hash record.Hash, data []byte, reads []byte) error {
-	_, err := u.putShared.Exec(hash[:], data, orEmpty(reads), u.number, id)
+// with what it read from the data, and whether the record asks search engines
+// not to index the pages that show the block.
+func (u *Update) PutShared(id int64, hash record.Hash, data []byte, reads []byte, noindex bool) error {
+	_, err := u.putShared.Exec(noindex, hash[:], data, orEmpty(reads), u.number, id)
 	return err
 }
 

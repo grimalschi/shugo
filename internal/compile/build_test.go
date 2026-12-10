@@ -44,7 +44,7 @@ func TestBuildExample(t *testing.T) {
 	}
 	// Of two routes that name as much of an address, the one of a file is
 	// first: it names its type too.
-	if got, want := strings.Join(patterns, " "), "/ /robots.txt /sitemap.xml /404 /about /products/[slug]"; got != want {
+	if got, want := strings.Join(patterns, " "), "/ /products.json /404 /about /products/[slug]"; got != want {
 		t.Errorf("routes: %s, want %s", got, want)
 	}
 	shared := map[string]bool{}
@@ -53,7 +53,7 @@ func TestBuildExample(t *testing.T) {
 	}
 	// The header reads nothing of the page; the card too; the layout shows
 	// both and has no script that reads the page.
-	for path, want := range map[string]bool{"src/components/Header.svelte": true, "src/components/Card.svelte": true, "src/pages/+layout.svelte": true, "src/pages/about.svelte": false, "src/pages/sitemap.xml.ts": false} {
+	for path, want := range map[string]bool{"src/components/Header.svelte": true, "src/components/Card.svelte": true, "src/pages/+layout.svelte": true, "src/pages/about.svelte": false, "src/pages/products.json.ts": false} {
 		if shared[path] != want {
 			t.Errorf("%s: shared = %v, want %v", path, shared[path], want)
 		}

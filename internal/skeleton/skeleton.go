@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"unicode/utf8"
 )
 
 // Version changes when an older runtime could not read the format any more,
@@ -74,7 +73,7 @@ type File struct {
 // templates, a module that gives files of another type, or an SPA.
 type Route struct {
 	File     int       `json:"file"`
-	Pattern  string    `json:"pattern"` // "/products/[slug]", "/sitemap.xml"
+	Pattern  string    `json:"pattern"` // "/products/[slug]", "/feed.xml"
 	Segments []Segment `json:"segments"`
 	// Extension ends the addresses of a route whose file is a module: it
 	// gives files of that type, ".xml", and not pages of HTML.
@@ -197,25 +196,6 @@ func (r *Route) Params(path string) map[string]string {
 		parts = parts[1:]
 	}
 	return params
-}
-
-// Span returns two addresses that every address of the route lies between,
-// in the order of their bytes. Every one starts with the text of the segments
-// before the first parameter, /products of /products/[slug], and goes on
-// with a slash, with the dot of its extension, or with nothing.
-func (r *Route) Span() (after, before string) {
-	start := ""
-	for _, segment := range r.Segments {
-		if segment.Text == "" {
-			break
-		}
-		start += "/" + segment.Text
-	}
-	if start == "" {
-		return "", "0" // every address starts with a slash, and "0" follows it
-	}
-	_, last := utf8.DecodeLastRuneInString(start)
-	return start[:len(start)-last], start + "0"
 }
 
 // FileRoute tells whether a route of the site is that of a module among the

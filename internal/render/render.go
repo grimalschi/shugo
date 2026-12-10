@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/grimalschi/shugo/internal/record"
+	"github.com/grimalschi/shugo/internal/robots"
 	"github.com/grimalschi/shugo/internal/skeleton"
 )
 
@@ -53,6 +55,19 @@ type Injection struct {
 
 func (i Injection) matches(pattern string) bool {
 	return i.Route == "*" || i.Route == pattern
+}
+
+// Noindex tells whether what stands around the records in the pages of a
+// route asks search engines not to index them: the document of the project or
+// HTML that the host adds. What the records say is noted when they are
+// computed.
+func (p Publication) Noindex(site *skeleton.Site, route *skeleton.Route) bool {
+	if robots.Noindex([]byte(site.Shell.Before), []byte(site.Shell.Middle), []byte(site.Shell.After)) {
+		return true
+	}
+	return slices.ContainsFunc(p.Inject, func(i Injection) bool {
+		return i.matches(route.Pattern) && (robots.Noindex([]byte(i.Head)) || robots.Noindex([]byte(i.Body)))
+	})
 }
 
 // PageWithIslands appends a page of a route to dst. A page of templates is

@@ -158,7 +158,7 @@ const publishedAt = "https://shop.example"
 // page returns the HTML of a page.
 func (s *site) page(address string) string {
 	s.t.Helper()
-	page, err := s.pages.RenderAt(nil, address, publishedAt)
+	page, err := s.pages.Render(nil, address, publishedAt)
 	if err != nil {
 		s.t.Fatalf("page %s: %v", address, err)
 	}
@@ -170,7 +170,7 @@ func (s *site) page(address string) string {
 
 func (s *site) has(address string) bool {
 	s.t.Helper()
-	page, err := s.pages.RenderAt(nil, address, publishedAt)
+	page, err := s.pages.Render(nil, address, publishedAt)
 	if err != nil {
 		s.t.Fatalf("page %s: %v", address, err)
 	}

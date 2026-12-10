@@ -13,9 +13,10 @@ import (
 	"github.com/grimalschi/shugo/internal/store"
 )
 
-// listing makes a store of a skeleton and of pages by their routes, as
-// whoever writes the file can, and opens it as serve does.
-func listing(t *testing.T, site skeleton.Site, pages map[string]int) *Pages {
+// listing makes a store of a skeleton, of pages by their routes and of what
+// statements do to it, as whoever writes the file can, and opens it as serve
+// does.
+func listing(t *testing.T, site skeleton.Site, pages map[string]int, statements ...string) *Pages {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "store.db")
 	st, err := store.Open(path)
@@ -36,6 +37,11 @@ func listing(t *testing.T, site skeleton.Site, pages map[string]int) *Pages {
 	for at, route := range pages {
 		if _, err := db.Exec("INSERT INTO page (path, hash, record, route, reads, version) VALUES (?, zeroblob(16), x'', ?, x'', 1)", at, route); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(statement, err)
 		}
 	}
 	shown := store.OpenShown(filepath.Dir(path), filepath.Base(path))

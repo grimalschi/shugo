@@ -21,6 +21,7 @@ The Go server assembles pages from records in the store.
 - On November 24, 2026, the author chose limits on what one request may take, inside the process of the server. Child processes that are killed may come later, as insurance against the process itself failing. [Limits of a request](#limits-of-a-request)
 - On November 25, 2026, the author decided that `serve` opens the file of the store only for reading, and nothing beside it. [How a store is read](#how-a-store-is-read)
 - On a host whose sites are not trusted, the code of a project runs in a sandbox and the server outside it, with rules of their own: [Runtime in a sandbox](runtime-sandbox.md).
+- On December 10, 2026, the author decided that the server and the export make the sitemap and `robots.txt` of a site themselves, unless the project has its own, and that the code of the pages lists no pages. [The sitemap and robots.txt](#the-sitemap-and-robotstxt)
 
 ## Current implementation, awaiting approval
 
@@ -40,7 +41,7 @@ The server reads the page records needed by each request.
 10. Insert the collected `<head>` fragments at `%shugo.head%` in render order. Keep only the last `<title>` and add the stylesheet link, or for the document of an SPA the markup its route has. Append the configured head fragments. [Page head](blocks.md#page-head)
 11. Close the read transaction and return the connection to the pool.
 
-A file route carries an extension. For example, `/sitemap.xml` comes from `src/pages/sitemap.xml.ts`. Its record contains a single block with the text returned by `GET`. While the site is computed, `page.url` stands at an address no site has, and the record keeps a placeholder where file-route text and static Svelte markup write its origin. The renderer fills those and the document's `%shugo.origin%` using the host's configured publication origin. [Publication origin](../spec/cli.md#publication-origin)
+A file route carries an extension. For example, `/feed.xml` comes from `src/pages/feed.xml.ts`. Its record contains a single block with the text returned by `GET`. While the site is computed, `page.url` stands at an address no site has, and the record keeps a placeholder where file-route text and static Svelte markup write its origin. The renderer fills those and the document's `%shugo.origin%` using the host's configured publication origin. [Publication origin](../spec/cli.md#publication-origin)
 
 A site entry in the configuration file for `serve` or `dev` can supply trusted HTML fragments for the renderer. Rules match the document's compiled route pattern or `*` for all documents. The renderer adds matching fragments in configuration order at each insertion point. For a `200` response, the ETag reflects the complete HTML, including the inserted fragments. [Injecting HTML](../spec/cli.md#injecting-html)
 
@@ -53,7 +54,7 @@ The read pool has twice as many connections as CPU cores. Each connection has pr
 | Request | Response |
 | --- | --- |
 | Page URL | 200 with HTML, `Cache-Control: no-cache`, and `ETag` |
-| URL produced by a file route such as `/sitemap.xml` | Same caching as a page, with a content type from `mime.TypeByExtension`, as for files in `public/`. Unknown extensions use `application/octet-stream`. |
+| URL produced by a file route such as `/feed.xml` | Same caching as a page, with a content type from `mime.TypeByExtension`, as for files in `public/`. Unknown extensions use `application/octet-stream`. |
 | Page URL with a matching tag in `If-None-Match` | 304 with no body |
 | Page URL with a trailing slash | 308 to the URL without the slash |
 | URL in `redirects` | 301 |
@@ -62,6 +63,7 @@ The read pool has twice as many connections as CPU cores. Each connection has pr
 | `/_assets/…` | A build asset with `Cache-Control: public, max-age=31536000, immutable`. The filename changes with the content. SPA assets use a [separate prefix per application](../spec/spas.md#asset-urls). |
 | `/_islands/search/<search-id>?…` | JSON from `search(…)` using the published index. The build generates the search ID. |
 | Page with a request-bound search island and search query parameters | 200 with filtered HTML, `X-Robots-Tag: noindex`, and a `rel="canonical"` link to the URL without parameters |
+| `/sitemap.xml`, `/sitemap-<name>-<n>.xml`, `/robots.txt`, where the project answers none of its own | The [sitemap and `robots.txt`](#the-sitemap-and-robotstxt) the server makes, with the caching of a page. A page, a redirect, a file and an SPA come first. |
 | Unmatched URL | 404 with `src/pages/404.svelte` if present |
 | Method other than `GET` or `HEAD` | 405 |
 
@@ -151,16 +153,41 @@ Measured on November 25, 2026, one request to a store of the right form, with th
 
 Ordinary pages are answered as fast as before: 15,700–16,200 requests per second against 13,900–16,700, on one machine together with the load.
 
+### The sitemap and robots.txt
+
+A sitemap is a file about the site, not a page of it, and so is `robots.txt`. A page is computed from its address and its data and knows nothing of the site it is a page of. The server and the export have what both files need, the pages in the store and the address of the publication, and make them themselves. What a project sees of it is in [Routing](../spec/routing.md#the-sitemap-and-robotstxt).
+
+- **Where it answers.** After a page, a redirect and a file of `public/` at the address, and only at an address of no SPA. So a project's own `/sitemap.xml` or `/robots.txt` comes first, whatever it is made of. A file of the sitemap, `/sitemap-<name>-<n>.xml`, is answered only while the project has no `/sitemap.xml` of its own: the store is asked for a page at that address, the skeleton for a redirect, the folder for a file.
+- **Which pages.** Those of the routes of pages, without the page for missing addresses and the SPAs, less the pages that ask search engines not to index them. The pages of the routes without parameters go into one group, `pages`; every route with parameters is a group of its own, named after the route. A group takes a file for every 50,000 pages, in the order of their addresses.
+- **`noindex`.** When an update writes the record of a page or of a shared block, it reads the markup of the record for `<meta name="robots">` with `noindex` or `none`, and notes the answer in the same row. It reads the bodies of the blocks besides what they give the head: a component shown inside `<svelte:head>` gives its body to the head, and Google heeds the tag [in the body of a page too](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag). Markup without the word `robots` is passed over, at half a microsecond a record of the catalog; the rest is read with the tokenizer of `golang.org/x/net/html`.
+- **What a layout or a component closes.** Both are shared blocks, kept once for all the pages that show them. The server starts from the shared blocks whose rows say `noindex` and walks `shows` up to the pages, however deep. What stands around the records of a page, `src/document.html` and the HTML the host adds to its route, is read at the request.
+- **Nothing is kept.** The index counts the pages of every route, and a file takes the addresses of its own, both from the index `page_route` of the store, which has the route, the address and the mark of a page. No record is read. A file of the sitemap cannot differ from the site that the same state of the store shows, and an update costs what it cost without a sitemap.
+- **`robots.txt`** is made without reading the pages: robots ask for it before anything else, and Google [stops crawling a site](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt) whose `robots.txt` answers with an error of the server. It names the sitemap when the site has routes of pages that neither the document nor the host closes. If the pages themselves or a layout close every one of them, the line stays, and `/sitemap.xml` answers 404.
+- **Limits.** A request reads 16 MB of addresses at most and has the 2 seconds of any request. The addresses are escaped as addresses and then as XML. A page that its route could not give is an error: only a store that Shugo did not make has one.
+- **Export.** With `-site`, the export writes the same files, each unless the project has its own, compares them with what is there, and lists them under `about` in `.shugo-export.json`; a file of the list that it no longer makes is removed. Without `-site` it writes none, removes those it wrote before, and reports under `unaddressed` which of `sitemap.xml` and `robots.txt` it left out.
+
+Measured on December 10, 2026, on the catalog of 100,000 products, 104,202 pages, with `shugo serve` on the same machine as the load: the catalog as it is; with every second product closed by a tag in its page; and with the same products closed by a component that takes the title of the product, so that there is a shared block for each.
+
+| Request | Nothing closed | 50,000 closed by the page | 50,000 closed by a component |
+| --- | ---: | ---: | ---: |
+| `/robots.txt` | 1 ms | 1 ms | 1 ms |
+| `/sitemap.xml`, the index | 20–39 ms | 22–26 ms | 276–345 ms |
+| `/sitemap-pages-1.xml`, 2 pages | 1 ms | 1 ms | 254–263 ms |
+| `/sitemap-products-slug-1.xml`, 50,000 pages, 3.5 MB, 142 KB compressed | 63–65 ms | 99–135 ms | 351–405 ms |
+| `/sitemap-products-slug-2.xml`, the next 50,000 | 98–104 ms | | |
+
+A product page takes 0.9 ms. Building the site and updating it took what they took without the marks and the index: 19.8–20.3 s, 31–39 ms for one price. A product added took 0.51–0.61 s instead of 0.56–0.66 s: the pages of a route that is listed again are read from the same index. The store grew by 1.7%.
+
 ### Export
 
-`shugo export` writes the site in the same layout as SvelteKit's prerendered pages. It writes `/about` to `about.html`, `/blog/2` to `blog/2.html`, `/` to `index.html`, and the fallback page to `404.html`. It includes files from `public/` and `_assets/` alongside them. Static hosts can serve `/about` from `about.html`. For nginx, use `try_files $uri $uri.html =404`. Module routes retain their file paths, so `/sitemap.xml` becomes `sitemap.xml` and `/api/jug.json` becomes `api/jug.json`. Export derives the output name from the route number stored with each record.
+`shugo export` writes the site in the same layout as SvelteKit's prerendered pages. It writes `/about` to `about.html`, `/blog/2` to `blog/2.html`, `/` to `index.html`, and the fallback page to `404.html`. It includes files from `public/` and `_assets/` alongside them. Static hosts can serve `/about` from `about.html`. For nginx, use `try_files $uri $uri.html =404`. Module routes retain their file paths, so `/feed.xml` becomes `feed.xml` and `/api/jug.json` becomes `api/jug.json`. Export derives the output name from the route number stored with each record.
 
 Export copies each SPA document to its fixed screen paths. When the host serves the exported `404.html` as its fallback, that page can open the SPA at a parameterized path. [SPA export](spas.md#export)
 
 Export resumes from the previous run. Its `.shugo-export.json` manifest records the store and version exported, copied files with their source size and modification time, and the module-generated files in `files`. On the next export from the same store, it does the following.
 
 - Regenerates pages whose own record changed after that version, as well as pages that use a changed shared block directly or indirectly. It finds them through the version indexes and the `shows` table.
-- Deletes files for pages that disappeared after that version. The `gone` table retains each removed page's URL and route, so export can delete the correct path, such as `about.html` or `sitemap.xml`.
+- Deletes files for pages that disappeared after that version. The `gone` table retains each removed page's URL and route, so export can delete the correct path, such as `about.html` or `feed.xml`.
 - Copies only assets whose source size or modification time changed.
 
 The work scales with the changes. Updates already write a version with every changed record, which supplies the information export needs.

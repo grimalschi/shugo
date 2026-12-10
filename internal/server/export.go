@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,9 @@ type Exported struct {
 	Files   int `json:"files"`   // files of the site, pages among them
 	Written int `json:"written"` // files that were new or had changed
 	Removed int `json:"removed"` // files of pages and copied files that are gone
+	// Unaddressed are the files about the site that the export would have
+	// made had it been told the address of the site: sitemap.xml, robots.txt.
+	Unaddressed []string `json:"unaddressed,omitempty"`
 }
 
 // listFile is where an export leaves its list for the next one.
@@ -42,6 +46,9 @@ type list struct {
 	Origin  string            `json:"origin,omitempty"`
 	Copied  map[string]string `json:"copied"`
 	Files   []string          `json:"files,omitempty"`
+	// About are the files about the site that the export made itself: the
+	// sitemap and robots.txt of a project that writes none.
+	About []string `json:"about,omitempty"`
 }
 
 // Export writes the site into dir as files that any web server can give
@@ -59,6 +66,11 @@ type list struct {
 // The folder belongs to the export: a file changed there by hand stays so
 // until its page or original changes. Into a folder without a list the
 // export writes every file and removes nothing.
+//
+// An export that is told the address of the site also writes the sitemap and
+// robots.txt of a project that has none of its own, as the server gives
+// them: see sitemap.go. Without the address there is nothing to write into
+// them.
 func Export(pages *Pages, public, assets, dir, origin string) (Exported, error) {
 	var done Exported
 	last, followed := readList(dir)
@@ -170,42 +182,79 @@ func Export(pages *Pages, public, assets, dir, origin string) (Exported, error) 
 			}
 		}
 
-		if last.Origin == next.Origin && last.Store == mark.Store && mark.Origin <= last.Version && last.Version <= mark.Version {
-			for _, name := range last.Files {
-				files[name] = struct{}{}
+		writePages := func() error {
+			if last.Origin == next.Origin && last.Store == mark.Store && mark.Origin <= last.Version && last.Version <= mark.Version {
+				for _, name := range last.Files {
+					files[name] = struct{}{}
+				}
+				return v.Changes(last.Version, func(path string, route int, data []byte) error {
+					if data != nil {
+						return writePage(path, route, data)
+					}
+					name := pageFile(site, route, path)
+					delete(files, name)
+					if _, copied := next.Copied[name]; copied {
+						return nil
+					}
+					return remove(name)
+				})
 			}
-			return v.Changes(last.Version, func(path string, route int, data []byte) error {
-				if data != nil {
-					return writePage(path, route, data)
+			err = v.Pages(func(path string, route int, data []byte) error {
+				kept[pageFile(site, route, path)] = struct{}{}
+				for _, screen := range screenFiles(site, route) {
+					kept[screen] = struct{}{}
 				}
-				name := pageFile(site, route, path)
-				delete(files, name)
-				if _, copied := next.Copied[name]; copied {
-					return nil
-				}
-				return remove(name)
+				return writePage(path, route, data)
 			})
-		}
-		err = v.Pages(func(path string, route int, data []byte) error {
-			kept[pageFile(site, route, path)] = struct{}{}
-			for _, screen := range screenFiles(site, route) {
-				kept[screen] = struct{}{}
+			if err != nil || !followed {
+				return err
 			}
-			return writePage(path, route, data)
-		})
-		if err != nil || !followed {
+			for _, name := range last.Files {
+				_, page := kept[name]
+				_, copied := next.Copied[name]
+				if !page && !copied {
+					if err := remove(name); err != nil {
+						return err
+					}
+				}
+			}
+			return removeOtherPages(dir, kept, next.Copied, remove)
+		}
+		if err := writePages(); err != nil {
 			return err
 		}
-		for _, name := range last.Files {
-			_, page := kept[name]
+
+		// The files about the site, of a project that writes none: they
+		// follow the pages as they are now.
+		about := aboutSite{ctx: context.Background(), view: v, site: site, publication: publication,
+			public: func(name string) bool { _, copied := next.Copied[name]; return copied }}
+		if origin == "" {
+			for _, name := range []string{sitemapFile, robotsFile} {
+				if own, err := about.own(name); err != nil {
+					return err
+				} else if !own {
+					done.Unaddressed = append(done.Unaddressed, name)
+				}
+			}
+		} else if err := about.files(func(name string, body []byte) error {
+			next.About = append(next.About, name)
+			done.Files++
+			return write(name, body)
+		}); err != nil {
+			return err
+		}
+		// One the last export made and this one does not is removed, unless
+		// the project has taken its name since.
+		for _, name := range last.About {
+			_, file := files[name]
 			_, copied := next.Copied[name]
-			if !page && !copied {
+			if !file && !copied && !slices.Contains(next.About, name) {
 				if err := remove(name); err != nil {
 					return err
 				}
 			}
 		}
-		return removeOtherPages(dir, kept, next.Copied, remove)
+		return nil
 	})
 	if errors.Is(err, render.ErrOriginRequired) {
 		return done, fmt.Errorf("%w; set it with shugo export -site", err)
@@ -327,8 +376,8 @@ func readList(dir string) (list, bool) {
 // templates is named the way SvelteKit names the pages it prerenders:
 // /about is about.html, and static hosts serve /about from it; / is
 // index.html. The page for missing addresses is 404.html, where hosts look
-// for it. The file a module gives is named by its address: /sitemap.xml is
-// sitemap.xml.
+// for it. The file a module gives is named by its address: /feed.xml is
+// feed.xml.
 func pageFile(site *skeleton.Site, route int, address string) string {
 	if site.FileRoute(route) {
 		return strings.TrimPrefix(address, "/")

@@ -13,9 +13,8 @@ import (
 	"github.com/grimalschi/shugo/internal/store"
 )
 
-// site tells the routes of the site, or the paths of the pages of one of them,
-// as site.routes() and site.paths() of shugo give them to the code of the
-// site. It is for the host of the site, which gives them to code of its own:
+// site tells the routes of the site, or the paths of the pages of one of
+// them. It is for the host of the site, which gives them to code of its own:
 // Creai to the functions of a project, as env.SITE. It reads the site as it is
 // shown and computes nothing: the built site as serve reads it, from a folder
 // whose files the host need not trust, or with -dev the site of development
