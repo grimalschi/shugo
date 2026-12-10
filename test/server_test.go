@@ -214,10 +214,14 @@ func TestServerSeesUpdates(t *testing.T) {
 	}
 }
 
-// export writes the site into the folder out, as published at publishedAt.
-func (s *site) export(out string) server.Exported {
+// export writes the site into the folder out, without the address of the
+// site: its pages and files, and no sitemap or robots.txt of the export.
+func (s *site) export(out string) server.Exported { return s.exportAt(out, "") }
+
+// exportAt writes the site into the folder out as published at origin.
+func (s *site) exportAt(out, origin string) server.Exported {
 	s.t.Helper()
-	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out, publishedAt)
+	done, err := server.Export(s.pages, filepath.Join(s.root, project.Public), filepath.Join(s.root, project.Output, compile.Assets), out, origin)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -327,7 +331,7 @@ func TestPagesStayWholeDuringUpdates(t *testing.T) {
 					return
 				default:
 				}
-				page, err := s.pages.Render(nil, "/")
+				page, err := s.pages.Render(nil, "/", "")
 				if err != nil || !page.Found {
 					failures <- fmt.Sprintf("the page was not built: %v", err)
 					return

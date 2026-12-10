@@ -10,7 +10,7 @@ The document describes what folders and files are in the project on Shugo and wh
 - The site code is in the folder `src/` (the decision of the author of the project 21 November 2026 year).
 - `src/` contains the site code. `data/` contains `*.table.ts` files, the code they share, and the files they read. `shugo build` and `shugo update` run the tables and keep their data in `_build/data.db` by default. Set `database` in `shugo.json` to name a database that another program writes. See [Data from sources](data-loading.md#data-from-sources-data).
 - The document around the pages — `<html>`, `<head>`, `<body>` — is written in `src/document.html` (the decision of the author of the project 22 November 2026; until 24 November 2026 the file was called `src/site.html`), see [Layouts](layouts.md#the-document).
-- `sitemap.xml`, `robots.txt` and other files not in HTML write `.ts` modules among pages (22 solution November 2026 years), see [Routing](routing.md#files-not-in-html).
+- Files not in HTML, such as a feed, write `.ts` modules among pages (22 solution November 2026 years), see [Routing](routing.md#files-not-in-html). The sitemap and `robots.txt` Shugo makes itself (10 December 2026), see [Routing](routing.md#the-sitemap-and-robotstxt).
 - Svelte sewn in Shugo One version - compiler, server and browser parts: the project does not need to put a package `svelte`neither for pages nor for islands (decision by the author of the draft 22 November 2026 years). *Changed by the decision of the author of the project 23 November 2026 year: see the following item.*
 - Svelte, `svelte-check` and TypeScript are the relationship of the `shugo` package to the exact versions; of them `shugo` is not sewn. The project still does not place them: they come from `bun add shugo` (the decision of the sponsor on 23 November 2026).
 - `.svelte` components from npm packages are not compiled yet: their import is an assembly error with a prompt to copy the component to `src/components/`. Compile them with Svelte sewn when component libraries are needed (22 project author’s decision of November 2026 year). *This is about the pages: the island is compiled entirely by the sewn Svelte, and the package component works in it now (checked 22 November 2026 year).* *Changed by the decision of the author of the project 23 November 2026: see the following item.*
@@ -28,7 +28,7 @@ tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
   document.html  the default HTML document with <html>, <head>, and <body>
   pages/         pages and layouts; the location of the file specifies the address;
-                 modules like sitemap.xml.ts give files not in HTML;
+                 modules like feed.xml.ts give files not in HTML;
                  admin.spa/ is a section that lives in the browser alone
   components/    components
   lib/           general code on TypeScript: functions, constants
@@ -36,7 +36,7 @@ src/             the site
 data/            tables synced by shugo build and shugo update
   posts.table.ts a table of the data database: query("posts")
   cms.ts         code the tables share, and the files they read: anything not *.table.ts
-public/          files that are given as is: /robots.txt, /img/logo.svg
+public/          files that are given as is: /favicon.ico, /img/logo.svg
 _build/          result of the framework, data.db among it; git is not included
 _dev/            the site of development mode, with its own data.db; git is not included
 ```

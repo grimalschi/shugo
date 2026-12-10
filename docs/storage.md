@@ -21,18 +21,18 @@ The reasons are in [20](../spec/decisions.md#20-storage).
 
 | Table | Key | What it holds |
 | --- | --- | --- |
-| `page` | page Address | page entry, hash, route number that the page read from the database, version in which the entry was last changed |
-| `shared` | number, name | recording the shared block, her hash that he read, version |
+| `page` | page Address | page entry, hash, route number that the page read from the database, version in which the entry was last changed, and whether the entry asks search engines not to index the page ([Runtime](runtime.md#the-sitemap-and-robotstxt)) |
+| `shared` | number, name | recording the shared block, her hash that he read, version, and whether it asks search engines not to index the pages that show it |
 | `shows` | the block and who shows it | who shows what common block: pages and other common blocks |
 | `gone` | address | missing pages, their route and the version in which they disappeared: on them, export deletes their files |
 | `route` | route number | I read the list of the route pages. |
-| `shape`, `reads` | type of reading; view, search values and reader | reads Expanded for Search: Those who read the changed line are found; shape 0 is the first results of a search, shape -1 the list of pages of a route ([Change tracking](change-tracking.md)) |
+| `shape`, `reads` | type of reading; view, search values and reader | reads Expanded for Search: Those who read the changed line are found ([Change tracking](change-tracking.md)) |
 | `plan` | question to the database | questions for which the project database already has an index |
 | `meta` | name | project framework, build name, storage version, its random name, the beginning of the history of changes, the results, to which line of the log data are taken into account, what the latest computation of the whole site warned about |
 
 The project framework along with the document, `src/document.html`, lies in storage next to the records and changes with them with one transaction. Rantime does not need other build files.
 
-The storage page entry is given along with the route number. According to it, the server and export know what it is: a page in HTML or a file of another type that gave the module among the pages, for example `sitemap.xml`. The missing page carries the route number to `gone` so that the export deletes the file with the name under which it was recorded.
+The storage page entry is given along with the route number. According to it, the server and export know what it is: a page in HTML or a file of another type that gave the module among the pages, for example `feed.xml`. The missing page carries the route number to `gone` so that the export deletes the file with the name under which it was recorded.
 
 The version grows with each update. The version of the record is the one in which the record was last changed; it is written by the update itself along with the record, there are no other marks. Exports find what has changed since last time: [Runtime](runtime.md#export). A complete reassembly of the project begins anew: `origin` in `meta` is the version with which the repository knows all the changes.
 

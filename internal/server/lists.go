@@ -11,24 +11,24 @@ import (
 	"github.com/grimalschi/shugo/internal/store"
 )
 
-// The lists of a site are its routes and the paths of their pages, as
-// site.routes() and site.paths() of shugo give them to the code of the site.
-// `shugo site` tells them to the host of the site, which gives them to code
-// of its own: Creai to the functions of a project, as env.SITE. They are read
-// of the site as it is shown, and nothing is computed for them. The paths
-// come in portions, after an address and up to a limit.
+// The lists of a site are its routes and the paths of their pages. `shugo
+// site` tells them to the host of the site, which gives them to code of its
+// own: Creai to the functions of a project, as env.SITE. They are read of the
+// site as it is shown, and nothing is computed for them. The paths come in
+// portions, after an address and up to a limit. The code of the site itself
+// does not read them: a page knows nothing of the site it is a page of.
 
 // MaxPaths is how many paths a portion has at most.
 const MaxPaths = 1000
 
-// Route is a route of the site as site.routes() gives it.
+// Route is a route of the site, with its file and how many pages it has.
 type Route struct {
 	Route string `json:"route"`
 	File  string `json:"file"`
 	Count int    `json:"count"`
 }
 
-// Path is a page of a route as site.paths() gives it.
+// Path is a page of a route: its address and the parameters of the address.
 type Path struct {
 	Path   string            `json:"path"`
 	Params map[string]string `json:"params"`
@@ -46,21 +46,35 @@ type QuestionError string
 
 func (q QuestionError) Error() string { return string(q) }
 
-// errTooLong tells that the paths of a portion are longer than one request
-// may read: only a store that was not made by Shugo has such.
-var errTooLong = errors.New("the paths take more than one request may read")
+// reading is how many bytes of addresses a request has read of the store: no
+// more than MaxRead. Only a store that was not made by Shugo has longer ones.
+type reading int
 
-// listed tells whether site.routes() tells of a route: not the page for
-// missing addresses, which is shown at any of them, nor an SPA, whose screens
-// open at addresses nobody lists ahead. The runtime tells the same: listable
-// in internal/jsrt/runtime.js.
+func (r *reading) take(bytes int) error {
+	if *r += reading(bytes); *r > MaxRead {
+		return errors.New("the paths take more than one request may read")
+	}
+	return nil
+}
+
+// gives checks that a route can give a page that the store has under it: only
+// a store that was not made by Shugo has others.
+func gives(route *skeleton.Route, path string) error {
+	if !strings.HasPrefix(path, "/") || !route.Fits(path) {
+		return fmt.Errorf("the store has the page %q under the route %s, which cannot give it", path, route.Pattern)
+	}
+	return nil
+}
+
+// listed tells whether the lists tell of a route: not the page for missing
+// addresses, which is shown at any of them, nor an SPA, whose screens open at
+// addresses nobody lists ahead.
 func listed(route *skeleton.Route) bool {
 	return route.Spa == nil && !(route.Extension == "" && route.Pattern == notFound)
 }
 
-// Routes lists the routes of the site as site.routes() does: those of pages
-// and of files, in the order of their routes, each with its file and how many
-// pages it has.
+// Routes lists the routes of the site: those of pages and of files, in the
+// order of their routes, each with its file and how many pages it has.
 func (p *Pages) Routes(ctx context.Context) ([]Route, error) {
 	var routes []Route
 	err := p.store.View(func(v *store.View) error {
@@ -81,7 +95,7 @@ func (p *Pages) Routes(ctx context.Context) ([]Route, error) {
 			if route.File < 0 || route.File >= len(site.Files) {
 				return fmt.Errorf("the route %s has no file", route.Pattern)
 			}
-			routes = append(routes, Route{route.Pattern, site.Files[route.File].Path, counts[i]})
+			routes = append(routes, Route{route.Pattern, site.Files[route.File].Path, counts[i].Pages})
 		}
 		return nil
 	})
@@ -89,9 +103,9 @@ func (p *Pages) Routes(ctx context.Context) ([]Route, error) {
 	return routes, err
 }
 
-// Paths lists the pages of the route named pattern as site.paths() does, in
-// the order of their addresses, from the one after the address after: at most
-// limit of them, from 1 to MaxPaths, and whether more follow.
+// Paths lists the pages of the route named pattern, in the order of their
+// addresses, from the one after the address after: at most limit of them,
+// from 1 to MaxPaths, and whether more follow.
 func (p *Pages) Paths(ctx context.Context, pattern, after string, limit int) (Paths, error) {
 	if limit < 1 || limit > MaxPaths {
 		return Paths{}, QuestionError(fmt.Sprintf("the limit is how many paths to give, from 1 to %d; got %d", MaxPaths, limit))
@@ -110,19 +124,18 @@ func (p *Pages) Paths(ctx context.Context, pattern, after string, limit int) (Pa
 			return unlisted(site, index, pattern)
 		}
 		route := &site.Routes[index]
-		from, before := route.Span()
 		answer = Paths{Paths: []Path{}}
-		read := 0
-		return v.RoutePaths(ctx, index, max(from, after), before, limit+1, func(path string) error {
-			if read += len(path); read > MaxRead {
-				return errTooLong
+		var read reading
+		return v.RoutePaths(ctx, index, after, limit+1, func(path string, _ bool) error {
+			if err := read.take(len(path)); err != nil {
+				return err
 			}
 			if len(answer.Paths) == limit {
 				answer.HasMore = true
 				return nil
 			}
-			if !strings.HasPrefix(path, "/") || !route.Fits(path) {
-				return fmt.Errorf("the store has the page %q under the route %s, which cannot give it", path, pattern)
+			if err := gives(route, path); err != nil {
+				return err
 			}
 			answer.Paths = append(answer.Paths, Path{path, route.Params(path)})
 			return nil

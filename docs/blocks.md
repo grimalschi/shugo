@@ -23,7 +23,7 @@ Shugo stores each page as a set of blocks. A data change reevaluates the blocks 
 - An **HTML fragment** contains HTML from Svelte with its hydration markers removed. Placeholders can refer to shared blocks, caller-provided snippets, or islands.
 - A **page record** lists its blocks. An HTML block stores its markup, its `<svelte:head>` contribution, and the last `<title>` in that contribution. A shared-block reference lists the snippets supplied by the caller.
 - A **shared block** is a component whose output is the same across pages for the same props. Shugo stores it under its own name and pages reference that name. A layout always has a separate record, either site-wide or per page.
-- A **non-HTML endpoint** such as `src/pages/sitemap.xml.ts` has a one-block record with the text returned by its `GET` function. Shugo tracks the data reads of that function against the record.
+- A **non-HTML endpoint** such as `src/pages/feed.xml.ts` has a one-block record with the text returned by its `GET` function. Shugo tracks the data reads of that function against the record.
 
 A product page in [the catalog example](../examples/catalog/README.md) has this structure.
 

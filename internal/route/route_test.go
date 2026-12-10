@@ -55,7 +55,7 @@ func TestParseSkipsAndErrors(t *testing.T) {
 		"post-[id].svelte":  "mixes text and a parameter",
 		"[a]/[a].svelte":    "is there twice",
 		"[my-id].svelte":    "is not a name of a parameter",
-		"api/data.ts":       "its name tells the type of that file before .ts: sitemap.xml.ts gives /sitemap.xml",
+		"api/data.ts":       "its name tells the type of that file before .ts: feed.xml.ts gives /feed.xml",
 		"feed.x-y.ts":       "its name tells the type",
 		"post-[id].json.ts": "mixes text and a parameter",
 	}

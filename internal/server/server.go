@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -161,6 +162,18 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, publication r
 	if s.file(w, r, project.Public, address) {
 		return
 	}
+	// The sitemap and robots.txt of a project that writes none.
+	if document == "" {
+		about, found, err := s.about(ctx, address, publication)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if found {
+			s.answer(w, r, http.StatusOK, about)
+			return
+		}
+	}
 	// No page and no file: the document of the SPA the address belongs to,
 	// the page for what is not there, or a plain answer.
 	if document == "" {
@@ -225,6 +238,39 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		return
 	}
 	http.Error(w, "500 the page could not be built", http.StatusInternalServerError)
+}
+
+// about makes the file about the site at an address, if the server has one
+// to give there: the sitemap, one of its files, or robots.txt. See sitemap.go.
+func (s *Server) about(ctx context.Context, address string, publication render.Publication) (page Page, found bool, err error) {
+	name := strings.TrimPrefix(address, "/")
+	if publication.Origin == "" || !aboutName(name) {
+		return page, false, nil
+	}
+	public := func(name string) bool {
+		if s.Root == "" {
+			return false
+		}
+		file, err := onlyread.Open(s.Root, path.Join(project.Public, name))
+		if err != nil {
+			return false
+		}
+		file.Close()
+		return true
+	}
+	err = s.Pages.store.View(func(v *store.View) error {
+		site, err := s.Pages.skeleton(v)
+		if err != nil {
+			return err
+		}
+		about := aboutSite{ctx: ctx, view: v, site: site, publication: publication, public: public}
+		page.Body, found, err = about.file(name)
+		return err
+	})
+	if page.Type = mime.TypeByExtension(path.Ext(name)); page.Type == "" {
+		page.Type = "text/plain; charset=utf-8"
+	}
+	return page, found, err
 }
 
 // file answers with a file of a folder of the project if there is one at the

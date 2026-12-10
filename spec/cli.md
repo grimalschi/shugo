@@ -11,7 +11,7 @@
 - The November 22 distribution plan covered GitHub releases, npm packages with platform binaries, and Homebrew. The November 23 decision standardized on an npm project dependency that ships with the module types. The packages are built locally. See [the Shugo npm package](#the-shugo-npm-package).
 - One command, `shugo status`, tells editors, coding agents, and people how the site stands: what stops it and what is worth knowing. Flags add more to the same answer, starting with the list of pages. `shugo dev` gives the same answer at `/_shugo/status`. This was decided on November 23, 2026, so that an editor's page menu and error banner do not depend on the internals of a framework. See [Status](#status) and [decision 61](decisions.md#61-shugo-status-how-made).
 - Development mode keeps a site of its own in `_dev/`, with its own copy of the data of `data/`, and never touches `_build/`. It takes the data when it starts, again for a table whose code changes, and otherwise when `shugo update -dev` asks it to. When and how often to ask is decided outside Shugo. `shugo status` belongs to development mode. Decided on December 4, 2026, and done the same day. See [Data of development mode](#data-of-development-mode) and [decision 64](decisions.md#64-development-mode-keeps-a-site-of-its-own).
-- `shugo site` tells the host of a site its routes and the paths of their pages, as `site.routes()` and `site.paths()` give them to the code of the site, the paths in portions. It reads the site as it is, the built one or with `-dev` that of development mode, and computes nothing. Creai gives them to the functions of a project as `env.SITE`. Decided on December 5, 2026, waiting for approval. See [The routes and paths of a site](#the-routes-and-paths-of-a-site) and [decision 66](decisions.md#66-shugo-site-the-lists-of-a-site-for-its-host).
+- `shugo site` tells the host of a site its routes and the paths of their pages, the paths in portions. It reads the site as it is, the built one or with `-dev` that of development mode, and computes nothing. Creai gives them to the functions of a project as `env.SITE`. Decided on December 5, 2026, waiting for approval. See [The routes and paths of a site](#the-routes-and-paths-of-a-site) and [decision 66](decisions.md#66-shugo-site-the-lists-of-a-site-for-its-host).
 
 ## Implemented, pending approval
 
@@ -72,7 +72,7 @@ shugo serve -site https://shop.example.com ./shop
 shugo export -site https://shop.example.com ./shop
 ```
 
-Without `-config`, `serve` and `dev` use their local HTTP listener address by default. With `-config`, a project uses its configured `origin` or `site`. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
+Without `-config`, `serve` and `dev` use their local HTTP listener address by default. With `-config`, a project uses its configured `origin` or `site`. `export` requires `-site` when the output contains publication URLs. An incremental export updates those URLs when the supplied origin changes. The [sitemap and `robots.txt`](routing.md#the-sitemap-and-robotstxt) that Shugo makes hold the origin too: `export` writes them only with `-site`, and without it says which of them it left out. See [Writing absolute publication URLs](authoring.md#writing-absolute-publication-urls).
 
 ### Serving multiple sites
 
@@ -119,13 +119,13 @@ shugo dev -config ./serve.json
 
 Set `inject` on a site entry to add trusted HTML to rendered documents. Set `route` to `*` for every rendered document or use the exact, case-sensitive [compiled route pattern](#the-routes-and-paths-of-a-site). For example, `/products/[slug]` matches every rendered product page and `/admin` matches the SPA document at its base route and screens, including its `404` response for a missing screen. A rule can name a route that is absent from the build.
 
-Supply HTML in `head`, `body`, or both, with at least one nonempty string. Shugo appends matching fragments as written at each document placeholder in array order. `head` follows the assembled head content at `%shugo.head%` and `body` follows the page and framework content at `%shugo.body%`.
+Supply HTML in `head`, `body`, or both, with at least one nonempty string. Shugo appends matching fragments as written at each document placeholder in array order. `head` follows the assembled head content at `%shugo.head%` and `body` follows the page and framework content at `%shugo.body%`. A robots tag with `noindex` takes the pages it is added to out of the [sitemap](routing.md#the-sitemap-and-robotstxt).
 
 Shugo serves public files and generated file routes, including `.html` files, directly from their file content. With `serve -config`, changes to `inject` apply to existing builds on configuration reload.
 
 ### The routes and paths of a site
 
-`shugo site` tells the routes of the built site and the paths of their pages, as the code of the site reads them with [`site.routes()` and `site.paths()`](authoring.md#the-routes-and-paths-of-the-site). The host of a site gives them to code of its own: Creai gives them to the functions of a project as `env.SITE`.
+`shugo site` tells the routes of the built site and the paths of their pages. They are for the host of a site, which gives them to code of its own: Creai gives them to the functions of a project as `env.SITE`. The code of the site itself does not read them; the [sitemap](routing.md#the-sitemap-and-robotstxt) Shugo makes of the same pages.
 
 ```text
 $ shugo site
@@ -141,7 +141,7 @@ $ shugo site -route '/products/[slug]' -after /products/cup -limit 2
 and more: -after /products/pot
 ```
 
-With `-json`, the routes are what `site.routes()` gives, and the paths are an object of what `site.paths()` gives for them and `hasMore`:
+With `-json`, the routes are a list of `{ route, file, count }`, and the paths are an object of `paths`, each `{ path, params }`, and `hasMore`:
 
 ```json
 {
@@ -302,16 +302,15 @@ Without errors, the command prints `ok` and the warnings. The warnings come from
 ```text
 $ shugo status -pages /
 ok
-pages: 8 in 6 routes
+pages: 7 in 5 routes
   /                 src/pages/index.svelte
   /404              src/pages/404.svelte
   /about            src/pages/about.svelte
+  /products.json    src/pages/products.json.ts
   /products/[slug]  src/pages/products/[slug].svelte, 3 pages
     /products/cup
     /products/jug
     /products/tray
-  /robots.txt       src/pages/robots.txt.ts
-  /sitemap.xml      src/pages/sitemap.xml.ts
 ```
 
 With `-json`, `-pages /products/` gives the products alone.

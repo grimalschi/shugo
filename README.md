@@ -2,7 +2,7 @@
 
 Shugo is a framework for static sites with interactive islands. Pages, layouts, and components are Svelte 5 components with a `<script>`, markup, and a `<style>` block. Svelte 5.59.1 compiles and renders them as a dependency of the `shugo` package. Shugo strips hydration markers from the HTML outside islands.
 
-A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the site's default HTML document in `src/document.html`. For non-HTML files such as `sitemap.xml`, put TypeScript modules alongside your pages.
+A `*.island.svelte` component is an island. Svelte hydrates it in the browser. For URLs with search filters, Go renders the island's HTML without running JavaScript on the server. Write the site's default HTML document in `src/document.html`. For non-HTML files such as a feed, put TypeScript modules alongside your pages. Shugo serves the sitemap and `robots.txt` of the site itself. [The sitemap and robots.txt](spec/routing.md#the-sitemap-and-robotstxt)
 
 Use `src/pages/admin.spa/` for a browser-rendered section and `src/pages/login.spa.svelte` for a browser-rendered page. Shugo serves the section's screens from one HTML document. [SPAs](spec/spas.md)
 
@@ -69,7 +69,7 @@ Once the npm packages are published, a site project can run `bun add shugo` and 
 | [spec/](spec/README.md) | Project setup, decisions, and open questions |
 | [spec/authoring.md](spec/authoring.md) | Quick reference for building a Shugo site |
 | [docs/](docs/README.md) | Architecture documentation and [proposals](docs/proposals/README.md) |
-| [examples/basic](examples/basic) | A small site without a database, with a document, a layout, components, snippets, dynamic pages, and modules for `sitemap.xml` and `robots.txt` |
+| [examples/basic](examples/basic) | A small site without a database, with a document, a layout, components, snippets, dynamic pages, and a module for a JSON file |
 | [examples/catalog](examples/catalog/README.md) | A shop whose data comes from its own database through `data/`, and a benchmark for incremental updates |
 | [examples/inside](examples/inside/README.md) | A small shop that demonstrates the intermediate formats and how they fit together |
 | [examples/search](examples/search/README.md) | Svelte islands with URL-based filters for searches on two tables read from JSON files, plus two non-search islands on the same page |

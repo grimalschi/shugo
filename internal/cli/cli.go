@@ -54,9 +54,8 @@ const usage = `shugo builds a static site and shows it.
                           it, if anything, and what is worth knowing, each at
                           its place in a file; while dev runs, dev answers
   shugo site   [folder]   tell the routes of the built site, or the paths of
-                          the pages of one, as site.routes() and site.paths()
-                          of shugo give them; it reads the site as it is
-                          and computes nothing
+                          the pages of one, to the host of the site; it reads
+                          the site as it is and computes nothing
   shugo check  [folder]   check the types of the project and the props of its
                           components, with svelte-check and TypeScript
 
@@ -740,8 +739,12 @@ func (c *command) export() error {
 		return err
 	}
 	return c.print(done, func() string {
-		return fmt.Sprintf("exported to %s in %.0f ms: %d pages, %d of them built; %d files, %d written, %d removed",
+		words := fmt.Sprintf("exported to %s in %.0f ms: %d pages, %d of them built; %d files, %d written, %d removed",
 			out, float64(time.Since(started).Microseconds())/1000, done.Pages, done.Built, done.Files, done.Written, done.Removed)
+		if len(done.Unaddressed) > 0 {
+			words += fmt.Sprintf("\n  without the address of the site the export wrote no %s: tell it with -site, as in shugo export -site https://example.com", strings.Join(done.Unaddressed, " and no "))
+		}
+		return words
 	})
 }
 

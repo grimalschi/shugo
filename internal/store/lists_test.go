@@ -4,88 +4,66 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 )
 
-// The paths of a route come in portions, in the order of their bytes, the
-// same whether the route has few pages, read by their route, or many, read in
-// the order of the addresses among the pages of other routes.
+// The paths of a route come in portions, in the order of their bytes, whatever
+// pages of other routes lie among them, with the marks of their records.
 func TestRoutePaths(t *testing.T) {
 	path := laid(t)
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_txlock=immediate")
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
+	routes := map[int][]string{
+		0: {"/products/p1", "/products/p2", "/products/p3", "/products/p4", "/products/é"},
+		1: {"/products/p1/reviews", "/products/p3/reviews"},
+		2: {"/about", "/café", "/productsale", "/zebra"},
+		3: {"/"},
 	}
-	routes := map[int][]string{}
-	put := func(route int, at string) {
-		if _, err := tx.Exec("INSERT INTO page (path, hash, record, route, reads, version) VALUES (?, zeroblob(16), x'', ?, x'', 1)", at, route); err != nil {
-			t.Fatal(err)
+	closed := []string{"/products/p2", "/products/p4", "/about"}
+	for route, pages := range routes {
+		for i := range pages {
+			at := pages[len(pages)-1-i]
+			if _, err := db.Exec("INSERT INTO page (path, route, noindex, hash, record, reads, version) VALUES (?, ?, ?, zeroblob(16), x'', x'', 1)", at, route, slices.Contains(closed, at)); err != nil {
+				t.Fatal(err)
+			}
 		}
-		routes[route] = append(routes[route], at)
-	}
-	// /products/[slug] has more than fewPages pages, and its reviews, under
-	// the same start, a few; /[slug] lies among all of them.
-	for i := range fewPages + 2000 {
-		put(0, fmt.Sprintf("/products/p%05d", i))
-	}
-	for i := range 5 {
-		put(1, fmt.Sprintf("/products/p%05d/reviews", i*1000))
-	}
-	for _, slug := range []string{"about", "café", "contacts", "productsale", "zebra"} {
-		put(2, "/"+slug)
-	}
-	put(3, "/")
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
 	}
 	db.Close()
 
-	st := shownAt(t, path)
-	err = st.View(func(v *View) error {
+	err = shownAt(t, path).View(func(v *View) error {
 		counts, err := v.RouteCounts(t.Context())
-		if err != nil {
-			return err
+		if want := map[int]Count{0: {5, 2}, 1: {2, 0}, 2: {4, 1}, 3: {1, 0}}; err != nil || fmt.Sprint(counts) != fmt.Sprint(want) {
+			t.Errorf("counts: %v %v", counts, err)
 		}
-		if want := map[int]int{0: fewPages + 2000, 1: 5, 2: 5, 3: 1}; fmt.Sprint(counts) != fmt.Sprint(want) {
-			t.Errorf("counts: %v", counts)
-		}
-		for _, c := range []struct {
-			route         int
-			after, before string
-		}{
-			{0, "/product", "/products0"}, {1, "/product", "/products0"}, {2, "", "0"}, {3, "", "0"},
-		} {
-			want := slices.Clone(routes[c.route])
-			slices.Sort(want)
-			limits := []int{1, 7, 1000}
-			if len(want) > fewPages {
-				limits = []int{999, 5000} // a portion of many pages asks how many there are first
-			}
-			for _, limit := range limits {
+		for route, want := range routes {
+			for limit := 1; limit <= 6; limit++ {
 				var got []string
-				for from := c.after; ; {
-					var portion []string
-					err := v.RoutePaths(t.Context(), c.route, from, c.before, limit, func(path string) error {
-						portion = append(portion, path)
+				for after, more := "", true; more; {
+					before := len(got)
+					err := v.RoutePaths(t.Context(), route, after, limit, func(path string, noindex bool) error {
+						if noindex != slices.Contains(closed, path) {
+							t.Errorf("%s: noindex %v", path, noindex)
+						}
+						got = append(got, path)
 						return nil
 					})
 					if err != nil {
 						return err
 					}
-					got = append(got, portion...)
-					if len(portion) < limit {
-						break
+					if more = len(got) == before+limit; more {
+						after = got[len(got)-1]
 					}
-					from = portion[len(portion)-1]
 				}
 				if !slices.Equal(got, want) {
-					t.Errorf("route %d by %d: %d paths, %s…", c.route, limit, len(got), strings.Join(got[:min(len(got), 3)], " "))
+					t.Errorf("route %d by %d: %v", route, limit, got)
 				}
+			}
+		}
+		for at, want := range map[string]bool{"/about": true, "/abou": false, "/products": false} {
+			if found, err := v.HasPage(t.Context(), at); err != nil || found != want {
+				t.Errorf("a page at %s: %v %v", at, found, err)
 			}
 		}
 		return nil

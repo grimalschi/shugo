@@ -36,7 +36,6 @@ Dynamic page - one file, which collects many pages. Their list is taken from the
 - It is called when the page list needs to be read: during assembly and when the string that he read has changed. Returns the list of `{ params }`. The element with `props` is a build error with a hint.
 - The page code is for each address in the list. It has `page.params` address settings; the page asks for its data. `page` is read in the page and in what it shows, not in `getStaticPaths`: there is no page yet.
 - The value of the parameter is non-empty text; the number is converted to text. In `[...path]`, the value can contain `/`, and `undefined` means an address without remainder.
-- `getStaticPaths` may read the paths of another route with `site.paths(route)` from `shugo`, as the parts of a large sitemap do: `paginate(site.paths("/products/[slug]").length, { pageSize: 50000 })`. Shugo lists that route first, and lists this one again when that one gets a page or loses one. Reading the paths of its own route is an error, and so are routes that read each other's paths. See [The routes and paths of the site](authoring.md#the-routes-and-paths-of-the-site).
 
 ### Pagination
 

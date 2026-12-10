@@ -11,7 +11,7 @@ tsconfig.json    { "extends": "shugo/tsconfig.json" }
 src/             the site
   document.html  the default HTML document with <html>, <head>, and <body>
   pages/         pages and layouts; the path of a file is its address;
-                 sitemap.xml.ts and the like give files that are not HTML;
+                 feed.xml.ts and the like give files that are not HTML;
                  admin.spa/ is a section that lives in the browser alone
   components/    components
   lib/           shared TypeScript: helpers
@@ -19,7 +19,7 @@ src/             the site
 data/            tables synced by shugo build and shugo update
   posts.table.ts a table: query("posts")
   cms.ts         code the tables share, and their files: anything else
-public/          files served as they are: /robots.txt, /img/logo.svg
+public/          files served as they are: /favicon.ico, /img/logo.svg
 _build/          written by shugo, the data database data.db among it; never edit, never commit
 _dev/            written by shugo dev and shugo status: a site of their own; never edit, never commit
 ```
@@ -65,7 +65,7 @@ After validation, `shugo update` calls the tables in `data/` and writes the rows
 
 `shugo serve` keeps nothing of the site in memory: every request reads its page from the store, so a page shows an update as soon as the update ends.
 
-`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, a file such as `/sitemap.xml` under its own name, the document of an SPA for each screen with a fixed path, and copies `public/` and the generated assets. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
+`shugo export` writes `/about` as `about.html` and `/` as `index.html`, as SvelteKit prerenders, the page for missing addresses as `404.html`, the file of a module such as `/feed.xml` under its own name, the document of an SPA for each screen with a fixed path, and copies `public/` and the generated assets. With `-site` it also writes the [sitemap and `robots.txt`](#the-sitemap-and-robotstxt) that Shugo makes. It leaves a list in the folder, `.shugo-export.json`, and the next export follows it: it builds only the pages whose HTML changed since, removes the files of pages that are gone, and copies only the files that changed. After `shugo build`, or into the folder of another project, it builds every page and removes the page files the site no longer has. The folder belongs to the export: a file edited there by hand stays so until its page changes, and a folder whose name starts with a dot is left alone. `-out` names another folder.
 
 ## A page
 
@@ -202,7 +202,7 @@ A component is a `.svelte` file. Import it in the script and use it as a tag tha
 What the framework knows is imported from the module `shugo`, in any file: a page, a layout, a component, a module of `src/lib/`.
 
 ```ts
-import { query, paginate, page, site, search } from "shugo"
+import { query, paginate, page, search } from "shugo"
 ```
 
 | | |
@@ -211,11 +211,9 @@ import { query, paginate, page, site, search } from "shugo"
 | `paginate(query, { pageSize })` | one page of a long list: see [Pages from data](#pages-from-data) |
 | `page.params` | the parameters of the address of the page: `{ slug: "jug" }` |
 | `page.url` | the full address of the page on the published site, `https://shop.example.com/products/jug`: see [Writing absolute publication URLs](#writing-absolute-publication-urls) |
-| `site.routes()` | the routes of the site: `[{ route: "/products/[slug]", file: "src/pages/products/[slug].svelte", count: 104000 }, …]`; see [The routes and paths of the site](#the-routes-and-paths-of-the-site) |
-| `site.paths("/products/[slug]")` | the pages of a route: `[{ path: "/products/cup", params: { slug: "cup" } }, …]` |
 | `search("table", { … })` | a search of a table, for islands: see [Islands](#islands) |
 
-`page` is the `page` of `$app/state` in SvelteKit, with the fields a static page has: `url` and `params`. `site` is the whole site, as `page` is the page. Props come from `$props()`. There is no global `Shugo`: writing it is an error that names the import.
+`page` is the `page` of `$app/state` in SvelteKit, with the fields a static page has: `url` and `params`. Props come from `$props()`. There is no global `Shugo`: writing it is an error that names the import.
 
 ### Writing absolute publication URLs
 
@@ -231,30 +229,13 @@ import { query, paginate, page, site, search } from "shugo"
 </svelte:head>
 ```
 
-- Write the address whole: `page.url.href`, `page.url.origin`, or another page of the site, `new URL("/sitemap.xml", page.url)`.
+- Write the address whole: `page.url.href`, `page.url.origin`, or another page of the site, `new URL("/about", page.url)`.
 - Its parts alone, `host`, `hostname`, `protocol` and `port`, are not known while the page is computed: reading them is an error. So are `search`, `searchParams` and `hash`: a page is computed once for all requests and has no query. Read the query in an island or an SPA.
 - `page.url.pathname` is the path of the page, `/products/jug`.
 - The address cannot go into `<title>` or into the props of an island, which take it as plain text: pass `page.url.pathname`.
 - For literal HTML in `src/document.html`, write `<meta property="og:image" content="%shugo.origin%/social-card.png">`.
 
-File routes read `page.url` too. See the [sitemap example](#files-that-are-not-html) and how to [set the publication origin](cli.md#publication-origin).
-
-### The routes and paths of the site
-
-`site.routes()` lists the routes of the site, and `site.paths(route)` the pages of one of them, as Shugo makes them: a sitemap, an HTML map of the site or a menu of sections reads them instead of writing the addresses again.
-
-```ts
-import { site } from "shugo"
-
-site.routes()                    // [{ route: "/", file: "src/pages/index.svelte", count: 1 }, …]
-site.paths("/products/[slug]")   // [{ path: "/products/cup", params: { slug: "cup" } }, …]
-```
-
-- `site.routes()` lists the routes of pages and of files such as `sitemap.xml.ts`, in the order of their routes. The page for missing addresses and the SPAs are not among them. Its `route` and `file` come from the files; `count` is read of the paths of the route.
-- `site.paths(route)` gives the pages in the order of their addresses, with the parameters each page reads as `page.params`.
-- Whoever reads the paths of a route is computed again when the route gets a page or loses one: a new product is in the sitemap, and a product gone is gone from it. A change of a product that keeps its page computes the sitemap only if the sitemap reads the product itself.
-- `getStaticPaths` may read the paths of another route, as the parts of a large sitemap do: Shugo lists that route first. Reading the paths of its own route is an error, and so are routes that read each other's paths.
-- In an SPA there are none: take the list from an API with `fetch`.
+File routes read `page.url` too. See the [feed example](#files-that-are-not-html) and how to [set the publication origin](cli.md#publication-origin).
 
 ## Layouts
 
@@ -311,7 +292,7 @@ site.paths("/products/[slug]")   // [{ path: "/products/cup", params: { slug: "c
 | `src/pages/404.svelte` | shown for addresses that have no page |
 | `src/pages/login.spa.svelte` | `/login`: a page that lives in the browser alone, see [SPAs](#spas) |
 | `src/pages/admin.spa/products/[id].svelte` | `/admin/products/…`, any id: a screen of the SPA `/admin` |
-| `src/pages/sitemap.xml.ts` | `/sitemap.xml`: a file that is not HTML, see [Files that are not HTML](#files-that-are-not-html) |
+| `src/pages/feed.xml.ts` | `/feed.xml`: a file that is not HTML, see [Files that are not HTML](#files-that-are-not-html) |
 
 Names that start with `+` are kept for the framework; only `+layout.svelte` exists. Addresses have no slash at the end: the server sends `/about/` on to `/about`.
 
@@ -377,29 +358,53 @@ With `[page].svelte` the first page is `/blog/1`. `paginate(count, { pageSize, p
 
 ## Files that are not HTML
 
-A module among the pages gives a file whose type stands in its name before `.ts`: `src/pages/sitemap.xml.ts` gives `/sitemap.xml`, `src/pages/robots.txt.ts` gives `/robots.txt`. It exports `GET`, which takes nothing and returns the text of the file:
+A module among the pages gives a file whose type stands in its name before `.ts`: `src/pages/feed.xml.ts` gives `/feed.xml`, `src/pages/api/products.json.ts` gives `/api/products.json`. It exports `GET`, which takes nothing and returns the text of the file:
 
 ```ts
-// src/pages/sitemap.xml.ts
-import { page, site } from "shugo"
+// src/pages/feed.xml.ts
+import { page, query } from "shugo"
+
+const xml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
 export function GET() {
-  const urls = site.routes()
-    .filter((r) => r.file.endsWith(".svelte"))   // pages, not files such as robots.txt
-    .flatMap((r) => site.paths(r.route))
-    .map((p) => `<url><loc>${new URL(p.path, page.url).href.replaceAll("&", "&amp;")}</loc></url>`)
+  const posts = query("posts").select("slug", "title").order("date", "desc").limit(20).all()
+  const items = posts.map((p) => `<item><title>${xml(p.title)}</title><link>${xml(new URL("/blog/" + encodeURIComponent(p.slug), page.url).href)}</link></item>`)
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`
+<rss version="2.0"><channel><title>Blog</title><link>${page.url.origin}</link>${items.join("")}</channel></rss>`
 }
 ```
 
-- `GET` returns a string synchronously. Read data with `query`, the pages of the site with `site.routes()` and `site.paths()` ([The routes and paths of the site](#the-routes-and-paths-of-the-site)), and the address of the site in `page.url`.
-- What `GET` reads is tracked as for a page: the map above is computed again when a route gets a page or loses one, and a file that reads rows when a row it read changes.
-- A map of more than 50,000 addresses, the most one file of a sitemap holds, is cut into files by a parameter: `src/pages/sitemaps/products/[page].xml.ts` gives them with `paginate(site.paths("/products/[slug]").length, { pageSize: 50000 })` in `getStaticPaths`, and each takes its part with `paginate(site.paths("/products/[slug]"), { pageSize: 50000 })`. The index, `sitemap.xml.ts`, lists the parts with `site.paths("/sitemaps/products/[page].xml")`.
+- `GET` returns a string synchronously. Read data with `query`, and the address of the site in `page.url`.
+- What `GET` reads is tracked as for a page: the file is computed again when a row it read changes, here when a post is added, removed or renamed.
 - A parameter works as in a page: `src/pages/api/[slug].json.ts` with `getStaticPaths` gives `/api/jug.json`; `GET` reads `page.params.slug`.
 - Shugo writes the returned text and fills the address of the site in where `page.url` put it. Escape any values you interpolate into XML, including query separators such as `&` as `&amp;`.
 - The server answers with the type of the extension, as for `public/`; the export writes the file under its address.
 - A module without a type in its name, `src/pages/data.ts`, is an error. Code for such modules to import goes to `src/lib/` or into a file whose name starts with `_`.
+
+## The sitemap and robots.txt
+
+Shugo makes both itself: a project writes neither.
+
+```text
+/sitemap.xml                    the index of the files below
+/sitemap-pages-1.xml            the pages whose files have no parameters: /, /about
+/sitemap-products-slug-1.xml    the pages of src/pages/products/[slug].svelte, 50,000 in a file,
+/sitemap-products-slug-2.xml    in the order of their addresses
+/robots.txt                     everything allowed, and the address of the sitemap
+```
+
+- The sitemap lists every page a search engine may index, as the site has them at the moment of the request: a new product is in it at once. The page for missing addresses, SPAs and the files of modules are not in it.
+- To keep a page out of search, say so in its head, with the tag a search engine reads, and the sitemap leaves the page out:
+
+  ```svelte
+  <svelte:head><meta name="robots" content="noindex" /></svelte:head>
+  ```
+
+  The tag works from the page itself, from the `+layout.svelte` of a folder, which closes every page below it, from `src/document.html`, which closes the whole site, or from a component, also by the data: `{#if !product.available}<meta name="robots" content="noindex" />{/if}`. There is no other switch, and no list of exceptions.
+- Do not close such a page in `robots.txt`: a robot that may not open the page never sees its `noindex`.
+- The files hold the address of the site, so `shugo export` writes them only with `-site`.
+- A project that needs another sitemap writes its own, `src/pages/sitemap.xml.ts` or `public/sitemap.xml`, from its data with `query`: then Shugo makes none, and the project keeps its sitemap in step with its pages. The same goes for `robots.txt`, on its own: `src/pages/robots.txt.ts` or `public/robots.txt` replaces Shugo's, and names the sitemap itself: `Sitemap: ${new URL("/sitemap.xml", page.url).href}`.
+- The code of a page cannot list the pages of the site: a page knows nothing of the site it is a page of. A menu, a list of posts or a feed reads its data with `query`.
 
 ## Data
 
@@ -585,7 +590,8 @@ Put browser layouts inside the SPA folder. By default, the server layouts above 
 | `$lib/…` | `@/lib/…` |
 | `src/app.html` with `%sveltekit.head%`, `%sveltekit.body%` | `src/document.html` with `%shugo.head%`, `%shugo.body%` |
 | `+error.svelte` | `src/pages/404.svelte`, and `404.svelte` in the folder of an SPA |
-| `+server.ts` with `GET` and `prerender` | `src/pages/sitemap.xml.ts` with `GET` that returns a string |
+| `+server.ts` with `GET` and `prerender` | `src/pages/feed.xml.ts` with `GET` that returns a string |
+| an endpoint `src/routes/sitemap.xml/+server.ts` | nothing: Shugo makes [the sitemap and `robots.txt`](#the-sitemap-and-robotstxt) itself |
 | hydration comments `<!--[-->`, `<!--]-->` in the HTML | none, but in islands; what `{@html}` gives stays as it is |
 | a context set in `+layout.svelte` reaches the page | it does not: the layout is rendered apart; in an SPA it does |
 | warnings such as `state_referenced_locally` | shown for browser builds of islands and SPAs |

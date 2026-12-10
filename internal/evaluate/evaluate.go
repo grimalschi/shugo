@@ -21,9 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
-	"slices"
 	"sort"
 	"time"
 
@@ -284,17 +282,9 @@ func everything(w *worker, k *keeper, took func(string)) error {
 
 	units := make([]unit, len(pages))
 	there := make(map[string]struct{}, len(pages))
-	k.whole = pages
 	for i, page := range pages {
 		units[i] = unit{name: page.path, route: page.route}
 		there[page.path] = struct{}{}
-	}
-	if k.reached != nil {
-		// What read a list of pages that came out otherwise was told to
-		// be computed again.
-		if err := reachedByLists(k); err != nil {
-			return err
-		}
 	}
 	if err := w.compute(units, k); err != nil {
 		return err
@@ -473,7 +463,7 @@ func checked(w *worker, k *keeper, readers map[string]struct{}, took func(string
 // shared blocks, and lists of pages of routes.
 func part(w *worker, k *keeper, readers map[string]struct{}, took func(string)) error {
 	var routes []int
-	blocks := map[string]struct{}{}
+	var blocks []string
 	pages := map[string]int{} // the route of every page to compute
 	for reader := range readers {
 		if route, is := store.ReaderRoute(reader); is {
@@ -483,14 +473,14 @@ func part(w *worker, k *keeper, readers map[string]struct{}, took func(string)) 
 			if err != nil {
 				return err
 			}
-			blocks[name] = struct{}{}
+			blocks = append(blocks, name)
 		} else if kept, found, err := k.page(reader); err != nil {
 			return err
 		} else if found {
 			pages[reader] = kept.Route
 		}
 	}
-	if err := relist(w, k, routes, pages, blocks); err != nil {
+	if err := relist(w, k, routes, pages); err != nil {
 		return err
 	}
 	took("list")
@@ -499,7 +489,7 @@ func part(w *worker, k *keeper, readers map[string]struct{}, took func(string)) 
 	for path, route := range pages {
 		units = append(units, unit{name: path, route: route})
 	}
-	for name := range blocks {
+	for _, name := range blocks {
 		units = append(units, unit{shared: true, name: name})
 	}
 	// The order is of no matter to the result; a fixed one makes runs alike.
@@ -510,33 +500,23 @@ func part(w *worker, k *keeper, readers map[string]struct{}, took func(string)) 
 	return shared(w, k)
 }
 
-// relist reads again which pages routes have, a round at a time. A page a
-// route no longer gives is dropped, and a page it gives for the first time
-// is added to pages, to be computed. So is a page it takes over from a less
-// exact route.
-//
-// What read the list of a route that got or lost a page is computed again:
-// a page or a shared block, added to pages or to blocks, and the list of
-// another route, read again in the next round. A list read in the same
-// round as the route it read was read after it, as the project's code lists
-// the routes of one request: it needs nothing more.
-func relist(w *worker, k *keeper, routes []int, pages map[string]int, blocks map[string]struct{}) error {
-	listed := map[int]int{} // the round a route was listed in last
-	times := map[int]int{}  // how many times a route was listed
-	for round := 1; len(routes) > 0; round++ {
+// relist reads again which pages routes have. A page a route no longer
+// gives is dropped, and a page it gives for the first time is added to
+// pages, to be computed. So is a page it takes over from a less exact
+// route.
+func relist(w *worker, k *keeper, routes []int, pages map[string]int) error {
+	done := map[int]bool{}
+	for len(routes) > 0 {
 		sort.Ints(routes)
-		var queue []int
-		inQueue := map[int]bool{}
+		queue := routes[:0]
 		for _, route := range routes {
-			if !inQueue[route] {
-				inQueue[route] = true
+			if !done[route] {
+				done[route] = true
 				queue = append(queue, route)
 			}
 		}
-		for _, route := range queue {
-			if times[route]++; times[route] > len(k.site.Routes)+1 {
-				return fmt.Errorf("the list of pages of %s and the lists it reads keep changing each other", k.site.Routes[route].Pattern)
-			}
+		if len(queue) == 0 {
+			return nil
 		}
 		k.report.Data.Routes += len(queue)
 		found, err := w.list(queue, k)
@@ -545,7 +525,6 @@ func relist(w *worker, k *keeper, routes []int, pages map[string]int, blocks map
 		}
 		given := map[int]map[string]struct{}{}
 		for _, route := range queue {
-			listed[route] = round
 			given[route] = map[string]struct{}{}
 		}
 		for _, page := range found {
@@ -553,15 +532,12 @@ func relist(w *worker, k *keeper, routes []int, pages map[string]int, blocks map
 		}
 
 		var next []int
-		changed := map[int]bool{}
 		for _, route := range queue {
-			before, err := k.pagesOf(route)
-			if err != nil {
+			before := map[string]struct{}{}
+			if err := k.update.RoutePages(route, func(path string) { before[path] = struct{}{} }); err != nil {
 				return err
 			}
-			had := make(map[string]struct{}, len(before))
-			for _, path := range before {
-				had[path] = struct{}{}
+			for path := range before {
 				if _, still := given[route][path]; still {
 					continue
 				}
@@ -569,12 +545,10 @@ func relist(w *worker, k *keeper, routes []int, pages map[string]int, blocks map
 					return err
 				}
 				delete(pages, path)
-				delete(k.moved, path)
-				changed[route] = true
 				// A less exact route may give the same address: it was
 				// hidden behind this one so far.
 				for other := route + 1; other < len(k.site.Routes); other++ {
-					if listed[other] == 0 && k.site.Routes[other].Fits(path) {
+					if !done[other] && k.site.Routes[other].Fits(path) {
 						next = append(next, other)
 					}
 				}
@@ -582,94 +556,22 @@ func relist(w *worker, k *keeper, routes []int, pages map[string]int, blocks map
 			// A page the route gave before is computed from its address, as
 			// before: the list has nothing more to tell it.
 			for path := range given[route] {
-				if _, ok := had[path]; ok {
+				if _, had := before[path]; had {
 					continue
 				}
-				owner, has, err := k.ownerOf(path)
+				kept, known, err := k.update.PageKept(path)
 				switch {
 				case err != nil:
 					return err
-				case !has || owner > route:
+				case !known || kept.Route > route:
 					pages[path] = route
-					k.moved[path] = route
-					changed[route] = true
-					if has {
-						changed[owner] = true
-					}
-				case owner < route:
+				case kept.Route < route:
 					// A more exact route has the address.
 					k.report.Shadowed++
 				}
 			}
 		}
-
-		// What read the lists that changed. A route that read a list of
-		// this round from the store, before the change, reads it again.
-		type reading struct {
-			reader string
-			stale  bool
-		}
-		var readers []reading
-		for _, route := range slices.Sorted(maps.Keys(changed)) {
-			stale := !inQueue[route]
-			if err := k.update.Readers(store.RouteListShape, store.RouteListKey(route), func(reader string) {
-				readers = append(readers, reading{reader, stale})
-			}); err != nil {
-				return err
-			}
-		}
-		for _, one := range readers {
-			if other, is := store.ReaderRoute(one.reader); is {
-				if listed[other] < round || one.stale {
-					next = append(next, other)
-				}
-			} else if id, is := store.UserShared(one.reader); is {
-				name, err := k.update.SharedName(id)
-				if err != nil {
-					return err
-				}
-				blocks[name] = struct{}{}
-			} else if _, set := pages[one.reader]; !set {
-				kept, found, err := k.page(one.reader)
-				if err != nil {
-					return err
-				}
-				if found {
-					pages[one.reader] = kept.Route
-				}
-			}
-		}
 		routes = next
-	}
-	return nil
-}
-
-// reachedByLists notes, for a run that checks, what read a list of pages
-// that came out otherwise than the store has it: a plain update would have
-// computed it again.
-func reachedByLists(k *keeper) error {
-	before := map[int][]string{}
-	for path, kept := range k.pages {
-		before[kept.Route] = append(before[kept.Route], path)
-	}
-	for route := range k.site.Routes {
-		was := before[route]
-		sort.Strings(was)
-		now, err := k.listOf(route)
-		if err != nil {
-			return err
-		}
-		if slices.Equal(was, now) {
-			continue
-		}
-		err = k.update.Readers(store.RouteListShape, store.RouteListKey(route), func(reader string) {
-			if _, is := store.ReaderRoute(reader); !is {
-				k.reached[reader] = struct{}{}
-			}
-		})
-		if err != nil {
-			return err
-		}
 	}
 	return nil
 }

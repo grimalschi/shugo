@@ -36,13 +36,13 @@ const Layout = "+layout" + Extension
 type Route struct {
 	Segments []Segment
 	// Extension ends the addresses of a module, which gives files of the
-	// type it names: ".xml" for sitemap.xml.ts. A page of templates gives
+	// type it names: ".xml" for feed.xml.ts. A page of templates gives
 	// HTML and has none.
 	Extension string
 }
 
 // Parse reads the path of a file under src/pages/: a page of templates, such
-// as "products/[slug].svelte", or a module, such as "sitemap.xml.ts". It
+// as "products/[slug].svelte", or a module, such as "feed.xml.ts". It
 // returns false for a file that gives no address: an island, or one whose
 // name or folder starts with "_".
 func Parse(file string) (Route, bool, error) {
@@ -65,7 +65,7 @@ func Parse(file string) (Route, bool, error) {
 		last := parts[len(parts)-1]
 		dot := strings.LastIndexByte(last, '.')
 		if dot <= 0 || !word(last[dot+1:]) {
-			return Route{}, false, fmt.Errorf("a module among the pages gives a file of the site, and its name tells the type of that file before %s: sitemap.xml%s gives /sitemap.xml; a module of helpers goes to src/lib/, or its name starts with _", file[len(name):], file[len(name):])
+			return Route{}, false, fmt.Errorf("a module among the pages gives a file of the site, and its name tells the type of that file before %s: feed.xml%s gives /feed.xml; a module of helpers goes to src/lib/, or its name starts with _", file[len(name):], file[len(name):])
 		}
 		parts[len(parts)-1], r.Extension = last[:dot], last[dot:]
 	}
@@ -162,7 +162,7 @@ func ParseScreen(spa, file string) (Route, bool, error) {
 }
 
 // Pattern writes the route the way it stands in file names:
-// /products/[slug], /sitemap.xml.
+// /products/[slug], /feed.xml.
 func (r Route) Pattern() string {
 	if len(r.Segments) == 0 {
 		return "/" + r.Extension

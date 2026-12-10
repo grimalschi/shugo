@@ -152,7 +152,7 @@ func lookAt(project string) (*look, error) {
 	defer st.Close()
 	pages := server.NewPages(st)
 	for _, p := range l.Store.Pages {
-		page, err := pages.Render(nil, p.Path)
+		page, err := pages.Render(nil, p.Path, "")
 		if err != nil {
 			return nil, err
 		}
